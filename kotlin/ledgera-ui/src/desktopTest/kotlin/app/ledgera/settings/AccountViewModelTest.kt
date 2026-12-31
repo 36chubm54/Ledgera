@@ -23,6 +23,7 @@ import app.ledgera.model.SavedLedger
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
+import app.ledgera.model.SyncLoading
 import app.ledgera.shell.NoSettingsFileActions
 import app.ledgera.ui.inFormScene
 import java.util.TimeZone
@@ -222,6 +223,65 @@ class AccountViewModelTest {
         vm.join("ABCDE12345")
         assertEquals(1, engine.syncs, "no more manual exchanges once the ledger came")
         assertFalse(vm.state.value.receiving)
+    }
+
+    /** The other device tells how much it sends: the join ends when all of it is here. */
+    @Test
+    fun aJoinShowsHowFarTheLedgerIs() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
+        val host = FakeHost(running = true, key = false).apply { groupExists = true }
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), host)
+        vm.setEmail("me@example.com")
+        vm.requestCode()
+        vm.signIn("123456")
+        engine.received = 40
+        val seen = mutableListOf<Pair<Int?, Boolean>>()
+        host.loads = listOf(SyncLoading(null), SyncLoading(40))
+        host.onLoad = {
+            // It has the key by now, and its form stays all the same.
+            engine.needsPairing = false
+            kotlinx.coroutines.runBlocking { vm.refreshNow() }
+            seen += vm.state.value.loading?.percent to vm.state.value.showsJoinForm
+        }
+        vm.join("ABCDE12345")
+        assertEquals(listOf<Pair<Int?, Boolean>>(null to true, 40 to true), seen)
+        assertNull(vm.state.value.loading)
+        assertFalse(vm.state.value.showsJoinForm)
+        assertEquals(0, engine.syncs, "nothing is left to wait for")
+        assertEquals("Joined the group of Laptop", vm.state.value.notice)
+    }
+
+    @Test
+    fun aCancelledJoinLeavesTheDeviceWhereItWas() {
+        val engine = FakeCloudEngine()
+        val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
+        val host = FakeHost(running = true, key = true)
+        val vm = viewModel(engine, store, host)
+        vm.start()
+        vm.openJoin()
+        host.loads = listOf(SyncLoading(40))
+        host.onLoad = {
+            assertTrue(vm.state.value.joinOpen)
+            vm.cancelLoad()
+            assertTrue(vm.state.value.cancelling)
+        }
+        vm.join("ABCDE12345")
+        assertNull(host.adopted)
+        assertFalse(vm.state.value.joinOpen || vm.state.value.cancelling || vm.state.value.busy)
+        assertEquals(LOAD_CANCELLED_NOTICE, vm.state.value.notice)
+        assertEquals(0, engine.syncs)
+    }
+
+    @Test
+    fun aJoinWhoseLoadBrokeOffSaysThatTheLedgerIsOnItsWay() {
+        val engine = FakeCloudEngine().apply { unfinished = true }
+        val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
+        val vm = viewModel(engine, store, FakeHost(running = true, key = true))
+        vm.start()
+        vm.openJoin()
+        vm.join("ABCDE12345")
+        assertEquals(0, engine.syncs)
+        assertTrue("still on its way" in vm.state.value.notice.orEmpty())
     }
 
     @Test
@@ -724,6 +784,15 @@ class AccountViewModelTest {
             key = true
         }
         override suspend fun adoptGroupKey(key: String) { adopted = key; this.key = true }
+        /** What a load shows, one after the other. */
+        var loads = emptyList<SyncLoading>()
+        var onLoad: () -> Unit = {}
+        private var cancelled = false
+        override suspend fun entering(show: (SyncLoading) -> Unit, enter: suspend () -> SyncJoinResult): SyncJoinResult? {
+            loads.forEach { show(it); onLoad() }
+            return if (cancelled) null else enter()
+        }
+        override fun cancelLoad() { cancelled = true }
         var startedNew = 0
         override suspend fun startNewGroup() { startedNew++; key = true }
         val revoked = mutableListOf<String>()
@@ -757,6 +826,9 @@ class AccountViewModelTest {
         /** Changes the background pull received, as the status counts them. */
         var backgroundReceived = 0L
         var onJoin: () -> Unit = {}
+        /** What the join itself brought; 0 from an earlier build. */
+        var received = 0L
+        var unfinished = false
         var googleServer: String? = null
         var googlePage: Pair<String, String>? = null
         var googleFailure: SyncErrorCode? = null
@@ -830,7 +902,7 @@ class AccountViewModelTest {
         override suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult {
             joined = code to replace
             onJoin()
-            return SyncJoinResult("joined-key", "laptop", "Laptop", 0L, "", null)
+            return SyncJoinResult("joined-key", "laptop", "Laptop", received, "", null, unfinished)
         }
 
         private fun status() = CloudStatus(

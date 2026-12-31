@@ -99,6 +99,19 @@ pub(crate) trait Delivery: Place + Permit {
         false
     }
 
+    /// After a page: it belongs to a load of a whole ledger, which goes into
+    /// the ledger at once even when this page holds all of it.
+    fn loads(&self) -> bool {
+        self.gathers()
+    }
+
+    /// After a page: it began a load of a whole ledger, or went on with one,
+    /// and the rest is still to come, maybe later. All of it goes into the
+    /// ledger at once.
+    fn gathers(&self) -> bool {
+        false
+    }
+
     /// All of such a feed is in the ledger.
     fn whole_taken(&mut self, _load: &Load) {}
 
@@ -155,16 +168,24 @@ pub(crate) fn accept_load(
     Ok(received)
 }
 
-/// The first load of a feed. The ledger changes once, after the last page: a
-/// connection lost before that leaves it as it was, and the next exchange
-/// starts over.
-fn take_whole(engine: &SyncEngine, feed: &mut impl Delivery) -> P2pResult<TableCounts> {
+/// The first load of a feed, from the page `first` after `since`. The ledger
+/// changes once, after the last page: a connection lost before that leaves it
+/// as it was, and the next exchange starts over.
+fn take_whole(
+    engine: &SyncEngine,
+    feed: &mut impl Delivery,
+    since: i64,
+    mut first: Option<Page>,
+) -> P2pResult<TableCounts> {
     let mut load = Load::default();
-    let mut through = 0;
+    let mut through = since;
     let mut fetched = 0;
     feed.loaded(None)?;
     loop {
-        let page = feed.fetch(engine, through)?;
+        let page = match first.take() {
+            Some(page) => page,
+            None => feed.fetch(engine, through)?,
+        };
         if page.more && page.next <= through {
             return Err("a change feed does not advance; try again later".into());
         }
@@ -178,7 +199,7 @@ fn take_whole(engine: &SyncEngine, feed: &mut impl Delivery) -> P2pResult<TableC
         fetched += page.changes.len() as u64;
         load.add(page.changes)?;
         feed.loaded(loading::fetched(fetched, page.left))?;
-        if !page.more {
+        if !page.more && !feed.gathers() {
             break;
         }
     }
@@ -186,7 +207,7 @@ fn take_whole(engine: &SyncEngine, feed: &mut impl Delivery) -> P2pResult<TableC
         feed.step(|held| accept_load(engine, held, feed, &load, through, &|part| feed.loaded(part)))?;
     feed.whole_taken(&load);
     feed.taken(
-        0,
+        since,
         &Page {
             next: through,
             ..Page::default()
@@ -204,7 +225,7 @@ pub(crate) fn take_all(
     received: &mut TableCounts,
 ) -> P2pResult<()> {
     if feed.whole() && feed.step(|_| feed.through(engine))? == 0 {
-        for (table, count) in take_whole(engine, feed)? {
+        for (table, count) in take_whole(engine, feed, 0, None)? {
             *received.entry(table).or_default() += count;
         }
         return Ok(());
@@ -216,6 +237,12 @@ pub(crate) fn take_all(
             // The other side claims more but stays where it is: stop instead
             // of asking for the same page forever.
             return Err("a change feed does not advance; try again later".into());
+        }
+        if feed.loads() {
+            for (table, count) in take_whole(engine, feed, since, Some(page))? {
+                *received.entry(table).or_default() += count;
+            }
+            return Ok(());
         }
         let counts = feed.step(|held| accept(engine, held, feed, &page))?;
         for (table, count) in counts {

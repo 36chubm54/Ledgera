@@ -843,6 +843,8 @@ Merge them with the group's data, so every device gets them, or replace them wit
 Replace with the group's data	Заменить данными группы
 Merge	Объединить
 Joined the group of {name}. Your previous entries were saved to {path}	Устройство присоединилось к группе {name}. Прежние записи сохранены в {path}
+Joined the group of {name}. The ledger is still on its way: keep both devices on, it arrives by itself	Устройство присоединилось к группе {name}. Учёт ещё не загружен: держите оба устройства включёнными, он придёт сам
+Joined the group of {name}. Your previous entries were saved to {path}. The ledger is still on its way: keep both devices on, it arrives by itself	Устройство присоединилось к группе {name}. Прежние записи сохранены в {path}. Учёт ещё не загружен: держите оба устройства включёнными, он придёт сам
 Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.	Переплачено на {amount} {currency}: похоже, платёж записали на двух устройствах. Проверьте историю и удалите лишний.
 Restore all your versions?	Вернуть все ваши версии?
 Keep all as is?	Оставить всё как есть?

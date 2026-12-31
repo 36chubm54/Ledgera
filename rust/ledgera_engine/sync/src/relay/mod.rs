@@ -27,13 +27,16 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
+
 use crate::group;
 use crate::intake::{self, Delivery, Page, Permit, Place};
 use crate::p2p::crypto::{self, GroupKeys, key_fingerprint};
 use crate::p2p::transport::{
     self, DbLock, PAGE_LIMIT, PUSH_BODY_BUDGET, PUSH_PAGE_LIMIT, WireChange,
 };
-use crate::p2p::{HostLink, P2pResult, SyncEngine, TableCounts};
+use crate::p2p::loading::Track;
+use crate::p2p::{Change, HostLink, P2pResult, SyncEngine, TableCounts};
 use crate::{ErrorCode, SyncError};
 pub use client::{Account, RelayClient, RelayDevice, SignIn};
 pub use recovery::SavedLedger;
@@ -47,6 +50,22 @@ const KEY_MARK: &str = "key:";
 /// the others, through the feed (which keeps it until all of them took it), to
 /// send their whole ledger again.
 const RESYNC_MARK: &str = "resync:";
+/// Ends the request of a device that reads packed pages. It is signed with the
+/// rest of the marker, and earlier builds do not mind it.
+const RESYNC_PACKED: &str = ":packed";
+/// A page of a whole ledger on its way to a device that has nothing yet:
+/// compressed, then sealed as one (see [`PackedPage`]). To builds before it this
+/// is a `key:` marker without a signature, which they skip, so it must bring
+/// them nothing new: see [`position::send_all_packed`].
+const PAGE_MARK: &str = "key:page:";
+/// Changes in a packed page, about 100 KB; fewer if they do not fit.
+const PACKED_PAGE_LIMIT: usize = 2000;
+/// A load the sending device said nothing more of for this long is not waited
+/// for any longer.
+const LOAD_SILENCE: Duration = Duration::from_secs(60);
+/// How long one request of a load the person looks at waits: "Cancel" is heard
+/// after it.
+const LOAD_POLL_S: u64 = 3;
 /// A local edit goes to the relay this long after it was made (as on the network).
 const PUSH_DELAY: Duration = Duration::from_secs(2);
 const PAIRING_TTL: Duration = Duration::from_secs(120);
@@ -115,6 +134,36 @@ impl Mark {
             .split(' ')
             .find(|signature| keys.verify_mark(&change.entity, &change.hlc, signature))
     }
+}
+
+/// The content of a [`PAGE_MARK`] change.
+#[derive(Serialize, Deserialize)]
+struct PackedPage<C> {
+    /// How many changes come in the pages after this one.
+    left: u64,
+    changes: C,
+}
+
+fn packed_aad(entity: &str) -> Vec<u8> {
+    format!("ledgera-cloud-page\u{1f}{entity}").into_bytes()
+}
+
+/// `changes` as one change of the feed.
+fn pack(keys: &GroupKeys, changes: &[Change], left: u64) -> P2pResult<RelayChange> {
+    let entity = format!("{PAGE_MARK}{}", crypto::b64e(&crypto::random_bytes::<16>()));
+    let page = PackedPage { left, changes };
+    Ok(RelayChange {
+        seq: 0,
+        author: String::new(),
+        blob: transport::seal_packed(keys, &page, &packed_aad(&entity))?,
+        entity,
+        hlc: transport::now_s().to_string(),
+        deleted: false,
+    })
+}
+
+fn unpack(keys: &GroupKeys, item: &RelayChange) -> P2pResult<PackedPage<Vec<Change>>> {
+    transport::open_packed(keys, &item.blob, &packed_aad(&item.entity))
 }
 
 /// Keeps, until the relay takes it, the marker of `new` signed with `old`:
@@ -215,7 +264,10 @@ fn key_unannounced(link: &HostLink, engine: &SyncEngine) -> P2pResult<bool> {
 fn resync_mark(group_key: &[u8]) -> P2pResult<Mark> {
     let nonce = crypto::b64e(&crypto::random_bytes::<8>());
     Mark::new(
-        format!("{RESYNC_MARK}{}:{nonce}", key_fingerprint(group_key)),
+        format!(
+            "{RESYNC_MARK}{}:{nonce}{RESYNC_PACKED}",
+            key_fingerprint(group_key)
+        ),
         group_key,
     )
 }
@@ -261,6 +313,52 @@ pub struct RelayExchange {
     pub received: u64,
 }
 
+/// Sends the next page of a ledger that goes up packed. `None`: another
+/// exchange of this device is at it.
+fn push_packed(
+    link: &HostLink,
+    engine: &SyncEngine,
+    client: &RelayClient,
+) -> P2pResult<Option<u64>> {
+    let Ok(_sending) = link.loading().sending.try_lock() else {
+        return Ok(None);
+    };
+    let page = link.with_db_lock(|| -> P2pResult<_> {
+        let (Some(through), Some(key)) = (position::packed_through(engine)?, link.group_key())
+        else {
+            return Ok(None);
+        };
+        // The others hear of a new key first: see `push_pending`.
+        if key_unannounced(link, engine)? {
+            return Ok(None);
+        }
+        let cursor = position::sent_through(engine)?;
+        let mut changes = engine.changes_since(cursor, PACKED_PAGE_LIMIT, None)?.0;
+        changes.retain(|change| change.lseq <= through);
+        let ledger = link.ledger_number();
+        Ok(Some((changes, through, key, ledger, position::turn(engine)?)))
+    })?;
+    let Some((mut changes, through, key, ledger, turn)) = page else {
+        return Ok(Some(0));
+    };
+    let keys = GroupKeys::from_group_key(&key)?;
+    let (item, next, left) = loop {
+        let end = changes.last().map_or(through, |last| last.lseq);
+        let left = link.with_db_lock(|| engine.left_between(end, through))?;
+        let item = pack(&keys, &changes, left)?;
+        if item.blob.len() <= PUSH_BODY_BUDGET {
+            break (item, if left == 0 { through } else { end }, left);
+        }
+        if changes.len() == 1 {
+            return Err(ErrorCode::Quota.because("a change is too large to send to the cloud"));
+        }
+        changes.truncate(changes.len() / 2);
+    };
+    client.push(&ledger, &[item])?;
+    link.with_db_lock(|| position::sent_packed(engine, turn, next, left == 0))?;
+    Ok(Some(changes.len() as u64))
+}
+
 /// Sends this device's changes the relay does not have yet. Nothing more goes
 /// up once `cancelled` says so; the next push goes on from there.
 pub fn push_pending(
@@ -272,6 +370,15 @@ pub fn push_pending(
     sign_out_revoked(link, engine, client)?;
     announce_key(link, engine, client)?;
     let ask = link.with_db_lock(|| -> P2pResult<_> {
+        // The first upload of the only device of the account: nobody reads it
+        // one by one, and whoever comes later gets the ledger anew.
+        if link.group_key().is_some()
+            && position::sent_through(engine)? == 0
+            && position::packed_through(engine)?.is_none()
+            && !group::account_shared(engine)?
+        {
+            position::send_all_packed(engine, true)?;
+        }
         Ok(match link.group_key() {
             Some(key) if position::asks_for_all(engine)? => {
                 Some((key, position::turn(engine)?, link.ledger_number()))
@@ -290,8 +397,13 @@ pub fn push_pending(
         let (changes, cursor, group_key, ledger, turn, news) = link.with_db_lock(|| -> P2pResult<_> {
             engine.ingest()?;
             let cursor = position::sent_through(engine)?;
+            let packed = position::packed_through(engine)?.is_some();
             Ok((
-                engine.changes_since(cursor, PUSH_PAGE_LIMIT, None)?.0,
+                if packed {
+                    None
+                } else {
+                    Some(engine.changes_since(cursor, PUSH_PAGE_LIMIT, None)?.0)
+                },
                 cursor,
                 link.group_key(),
                 link.ledger_number(),
@@ -308,6 +420,13 @@ pub fn push_pending(
         }
         let Some(group_key) = group_key else {
             return Ok(sent);
+        };
+        let Some(changes) = changes else {
+            match push_packed(link, engine, client)? {
+                Some(count) => sent += count,
+                None => return Ok(sent),
+            }
+            continue;
         };
         let keys = GroupKeys::from_group_key(&group_key)?;
         if changes.is_empty() {
@@ -357,6 +476,24 @@ pub struct PullOutcome {
     pub stale_authors: BTreeSet<String>,
     /// The devices whose changes this device could read.
     pub readable_authors: BTreeSet<String>,
+    /// A whole ledger came, and it is in this one.
+    pub loaded: bool,
+    /// One began to come, and the device that sends it went silent.
+    pub broken_off: bool,
+}
+
+/// A whole ledger on its way: its pages are kept until the last one is here.
+struct Gathering<'a> {
+    /// Where in the feed it began; the place moves when all of it is here.
+    since: i64,
+    /// Fingerprint of the key its pages are read with.
+    key: String,
+    /// The last page said that more come.
+    open: bool,
+    /// When the last page came.
+    heard: Instant,
+    /// Until this ends no other exchange takes the same load.
+    _turn: MutexGuard<'a, ()>,
 }
 
 /// The relay's feed for this device.
@@ -366,6 +503,12 @@ struct RelayFeed<'a> {
     cancelled: &'a dyn Fn() -> bool,
     /// How long the next request may wait for news.
     wait_s: u64,
+    track: &'a Track<'a>,
+    /// The person waits for this load on the screen that began it.
+    watched: bool,
+    gathering: Option<Gathering<'a>>,
+    /// The last page ends a load.
+    ends_load: bool,
     /// Fingerprint of the key the last page was read with.
     read_with: Option<String>,
     /// The number of the ledger whose feed the last page is from.
@@ -374,6 +517,8 @@ struct RelayFeed<'a> {
     /// What the markers of the last page say (see [`Mark`]).
     left_out: Option<bool>,
     requests: Vec<String>,
+    /// Those of devices that read packed pages.
+    packed_requests: Vec<String>,
     /// What the last page held, counted once it is taken: a page read with a
     /// key this device just gave up is read again.
     read: PullOutcome,
@@ -419,8 +564,18 @@ impl Place for RelayFeed<'_> {
         if let Some(left_out) = self.left_out {
             self.link.set_left_out(engine, held, left_out)?;
         }
-        if position::note_requests(engine, &self.requests)? {
+        if !(self.requests.is_empty() && self.packed_requests.is_empty()) {
+            group::note_account(engine, true)?;
+        }
+        let packed = position::note_requests(engine, &self.packed_requests)?;
+        let single = position::note_requests(engine, &self.requests)?;
+        if self.watched {
+            // Older than this device's place in the group: what it had of its own
+            // went up when it entered, and the rest it has from the others.
+        } else if single {
             position::send_all_again(engine)?;
+        } else if packed {
+            position::send_all_packed(engine, false)?;
         }
         Ok(())
     }
@@ -432,7 +587,8 @@ impl Delivery for RelayFeed<'_> {
         self.ledger = self.link.ledger_number();
         // The number may have changed after the place was read, and the place is
         // one in the feed of that number.
-        if position::read_through(engine)? != since {
+        let place = self.gathering.as_ref().map_or(since, |load| load.since);
+        if position::read_through(engine)? != place {
             return Err(intake::group_changed());
         }
         let page = self.client.pull(&self.ledger, since, PAGE_LIMIT, wait)?;
@@ -447,6 +603,9 @@ impl Delivery for RelayFeed<'_> {
         };
         let keys = GroupKeys::from_group_key(&group_key)?;
         let mine = key_fingerprint(&group_key);
+        if self.gathering.as_ref().is_some_and(|load| load.key != mine) {
+            return Err(intake::group_changed());
+        }
         // Asked before the place moves on: if this fails, the next pull hears
         // of the missed changes again.
         if page.missed && !self.asked {
@@ -461,12 +620,37 @@ impl Delivery for RelayFeed<'_> {
         // skipped so it never blocks the feed; the devices resend everything
         // when that device pairs again.
         let mut changes = Vec::with_capacity(page.changes.len());
-        let mut read = PullOutcome::default();
-        self.requests.clear();
-        // The last key marker signed with this device's key says whether the
-        // group moved to a key this device does not have.
-        self.left_out = None;
+        // What the pages of a load say counts once, when all of it is taken.
+        let mut read = std::mem::take(&mut self.read);
+        if self.gathering.is_none() {
+            read = PullOutcome::default();
+            self.requests.clear();
+            self.packed_requests.clear();
+            // The last key marker signed with this device's key says whether the
+            // group moved to a key this device does not have.
+            self.left_out = None;
+        }
+        let mut left = None;
+        let news = !page.changes.is_empty();
         for item in page.changes {
+            if item.entity.starts_with(PAGE_MARK) {
+                match unpack(&keys, &item) {
+                    Ok(packed) => {
+                        read.readable_authors.insert(item.author);
+                        read.readable += packed.changes.len() as u64;
+                        left = Some(packed.left);
+                        changes.extend(packed.changes.into_iter().map(|change| Change {
+                            lseq: item.seq,
+                            ..change
+                        }));
+                    }
+                    Err(_) => {
+                        read.unreadable += 1;
+                        read.stale_authors.insert(item.author);
+                    }
+                }
+                continue;
+            }
             if let Some(fingerprint) = item.entity.strip_prefix(KEY_MARK) {
                 if Mark::signature(&item, &keys).is_some() {
                     self.left_out = Some(mine != fingerprint);
@@ -474,8 +658,12 @@ impl Delivery for RelayFeed<'_> {
                 continue;
             }
             if item.entity.starts_with(RESYNC_MARK) {
-                self.requests
-                    .extend(Mark::signature(&item, &keys).map(str::to_owned));
+                let requests = if item.entity.ends_with(RESYNC_PACKED) {
+                    &mut self.packed_requests
+                } else {
+                    &mut self.requests
+                };
+                requests.extend(Mark::signature(&item, &keys).map(str::to_owned));
                 continue;
             }
             let wire = WireChange {
@@ -488,6 +676,7 @@ impl Delivery for RelayFeed<'_> {
             match transport::decrypt_change(&keys, &wire) {
                 Ok(change) => {
                     read.readable_authors.insert(item.author);
+                    read.readable += 1;
                     changes.push(change);
                 }
                 Err(_) => {
@@ -501,8 +690,8 @@ impl Delivery for RelayFeed<'_> {
         if self.left_out.unwrap_or_else(|| self.link.left_out()) {
             read.stale_authors.clear();
         }
-        read.readable = changes.len() as u64;
         self.read = read;
+        self.gather(since, &mine, left, news)?;
         self.read_with = Some(mine);
         Ok(Page {
             changes,
@@ -510,13 +699,27 @@ impl Delivery for RelayFeed<'_> {
             more: page.more,
             // Compared when a device enters the group.
             base_currency: None,
-            left: None,
+            left,
         })
+    }
+
+    fn loads(&self) -> bool {
+        self.gathering.is_some()
+    }
+
+    fn gathers(&self) -> bool {
+        self.gathering.as_ref().is_some_and(|load| load.open)
+    }
+
+    fn loaded(&self, percent: Option<u8>) -> P2pResult<()> {
+        self.track.show(percent)
     }
 
     fn taken(&mut self, since: i64, page: &Page) -> P2pResult<()> {
         // The next page is read with the key of then.
         self.read_with = None;
+        self.gathering = None;
+        self.outcome.loaded |= std::mem::take(&mut self.ends_load);
         let read = std::mem::take(&mut self.read);
         self.outcome.readable += read.readable;
         self.outcome.unreadable += read.unreadable;
@@ -524,6 +727,64 @@ impl Delivery for RelayFeed<'_> {
         self.outcome.readable_authors.extend(read.readable_authors);
         if page.next > since {
             self.client.ack(&self.ledger, page.next)?;
+        }
+        Ok(())
+    }
+}
+
+impl RelayFeed<'_> {
+    /// Notes what a page after `since` says of a whole ledger on its way:
+    /// `left` of it is still to come.
+    fn gather(
+        &mut self,
+        since: i64,
+        key: &str,
+        left: Option<u64>,
+        news: bool,
+    ) -> P2pResult<()> {
+        let open = left.is_some_and(|left| left > 0);
+        self.ends_load = left == Some(0);
+        if let Some(load) = &mut self.gathering {
+            if let Some(left) = left {
+                load.open = left > 0;
+            }
+            if news {
+                load.heard = Instant::now();
+            } else if load.open && load.heard.elapsed() >= LOAD_SILENCE {
+                if self.watched {
+                    self.outcome.broken_off = true;
+                    return Err(intake::stopped());
+                }
+                // It would hold up what the other devices send. The rest
+                // follows when that device is back.
+                load.open = false;
+            }
+        } else if left.is_some() {
+            let turn = loop {
+                match self.link.loading().taking.try_lock() {
+                    Ok(turn) => break turn,
+                    // The background gives up with its next request.
+                    Err(_) if self.watched && !(self.cancelled)() => {
+                        self.track.show(None)?;
+                        thread::sleep(Duration::from_millis(100));
+                    }
+                    Err(_) => return Err(intake::stopped()),
+                }
+            };
+            self.gathering = Some(Gathering {
+                since,
+                key: key.to_owned(),
+                open,
+                heard: Instant::now(),
+                _turn: turn,
+            });
+        }
+        if self.gathers() {
+            self.wait_s = if self.watched {
+                LOAD_POLL_S
+            } else {
+                client::MAX_WAIT_S
+            };
         }
         Ok(())
     }
@@ -540,7 +801,25 @@ pub fn pull_available(
     wait_s: u64,
     cancelled: &dyn Fn() -> bool,
 ) -> P2pResult<PullOutcome> {
+    let track = link.loading().track(false);
+    pull(link, engine, client, wait_s, cancelled, &track, false)
+}
+
+fn pull(
+    link: &HostLink,
+    engine: &SyncEngine,
+    client: &RelayClient,
+    wait_s: u64,
+    cancelled: &dyn Fn() -> bool,
+    track: &Track<'_>,
+    watched: bool,
+) -> P2pResult<PullOutcome> {
     let mut feed = RelayFeed {
+        track,
+        watched,
+        gathering: None,
+        ends_load: false,
+        packed_requests: Vec::new(),
         link,
         client,
         cancelled,
@@ -647,6 +926,12 @@ pub struct RelayJoin {
     pub peer_name: String,
     /// Where this ledger's entries were saved before they were replaced.
     pub backup: Option<String>,
+    /// Changes of the group's ledger that took effect here. 0 from a device
+    /// with an earlier build: what it sends arrives by the background pull.
+    pub received: u64,
+    /// The ledger is not here yet: the line broke or the other device went
+    /// away. The background pull takes it when it can.
+    pub unfinished: bool,
 }
 
 /// A group key with what came along (see `group::Entry`).
@@ -655,6 +940,8 @@ struct GivenKey {
     base: Option<String>,
     past: Vec<String>,
     ledger: String,
+    /// The host sends its ledger in packed pages right after the key.
+    packed: bool,
 }
 
 struct Shared {
@@ -685,6 +972,10 @@ struct Shared {
     /// A build that does not know the number of this ledger was refused. The
     /// notice stays until another pairing: an exchange a moment later would hide it.
     old_build_refused: AtomicBool,
+    /// This device enters a group: only the join itself reads the feed and
+    /// writes to it, or the background would pass over what is sealed with the
+    /// new key already.
+    joining: AtomicBool,
     /// Held while pair requests are answered.
     answering: Mutex<()>,
     /// Devices whose changes were skipped because they are sealed with a key
@@ -697,6 +988,11 @@ struct Shared {
 impl Shared {
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::SeqCst) || self.link.stopped()
+    }
+
+    /// The background leaves the feed alone.
+    fn reads_nothing(&self) -> bool {
+        self.stopped() || self.joining.load(Ordering::SeqCst)
     }
 
     /// The relay has nothing more for this device.
@@ -805,7 +1101,7 @@ impl Shared {
         let result = (|| {
             let sent = push_pending(&self.link, engine, &self.client, &|| self.stopped())?;
             let pulled =
-                pull_available(&self.link, engine, &self.client, wait_s, &|| self.stopped())?;
+                pull_available(&self.link, engine, &self.client, wait_s, &|| self.reads_nothing())?;
             Ok((
                 RelayExchange {
                     sent,
@@ -826,7 +1122,7 @@ impl Shared {
         };
         let mut failures = 0;
         while !self.stopped() && !self.refused() {
-            if self.link.group_key().is_none() {
+            if self.link.group_key().is_none() || self.joining.load(Ordering::SeqCst) {
                 self.pause(Duration::from_secs(1));
                 continue;
             }
@@ -836,7 +1132,7 @@ impl Shared {
                 &engine,
                 &self.client,
                 client::MAX_WAIT_S,
-                &|| self.stopped(),
+                &|| self.reads_nothing(),
             );
             let result = pulled
                 .as_ref()
@@ -872,6 +1168,11 @@ impl Shared {
         let mut retry_at: Option<Instant> = None;
         while !self.stopped() && !self.refused() {
             self.pause(Duration::from_millis(500));
+            // The join sends what this device has. Before it is done, this
+            // would ask the others for the ledger the host sends anyway.
+            if self.joining.load(Ordering::SeqCst) {
+                continue;
+            }
             let nudged = self.nudge.swap(false, Ordering::SeqCst);
             if retry_at.is_some_and(|at| Instant::now() < at) && !nudged {
                 continue;
@@ -889,6 +1190,9 @@ impl Shared {
             }
             if !nudged {
                 self.pause(PUSH_DELAY);
+            }
+            if self.joining.load(Ordering::SeqCst) {
+                continue;
             }
             self.syncing.store(true, Ordering::SeqCst);
             let result = push_pending(&self.link, &engine, &self.client, &|| self.stopped())
@@ -934,6 +1238,16 @@ impl Shared {
                 }
             }
         }
+    }
+
+    /// Whether the account has no device besides this one and `device_id`.
+    fn only_other(&self, device_id: &str) -> bool {
+        self.client.account().is_ok_and(|account| {
+            account
+                .devices
+                .iter()
+                .all(|device| device.current || device.id == device_id)
+        })
     }
 
     /// The codes a pair request may bring now: the relay window's and the
@@ -1022,6 +1336,7 @@ impl Shared {
             "base": self.link.base_currency(),
             "past": self.link.past_keys(),
             "ledger": ledger,
+            "packed": true,
         })
         .to_string();
         let Ok(wrapped) = crypto::wrap_group_key(&pair_key, secret.as_bytes()) else {
@@ -1041,13 +1356,41 @@ impl Shared {
             self.old_build_refused.store(false, Ordering::SeqCst);
             self.link.close_lan_pairing();
             // The new device starts with an empty feed: send it the whole ledger.
-            let again = SyncEngine::attach(self.link.db_path())
-                .and_then(|engine| self.link.with_db_lock(|| position::send_all_again(&engine)));
+            let packed = body.get("packed") == Some(&Value::Bool(true));
+            let nobody_else = packed && self.only_other(&message.sender);
+            let again = SyncEngine::attach(self.link.db_path()).and_then(|engine| {
+                self.link.with_db_lock(|| {
+                    group::note_account(&engine, true)?;
+                    if packed {
+                        position::send_all_packed(&engine, nobody_else)
+                    } else {
+                        position::send_all_again(&engine)
+                    }
+                })
+            });
             if let Err(error) = again {
                 self.fail(&error);
             }
             self.nudge.store(true, Ordering::SeqCst);
         }
+    }
+}
+
+/// While it lives, the background does not read the feed.
+struct Joining<'a>(&'a Shared);
+
+impl<'a> Joining<'a> {
+    fn begin(shared: &'a Shared) -> Self {
+        shared.joining.store(true, Ordering::SeqCst);
+        // A page being applied right now ends first.
+        shared.link.with_db_lock(|| ());
+        Self(shared)
+    }
+}
+
+impl Drop for Joining<'_> {
+    fn drop(&mut self) {
+        self.0.joining.store(false, Ordering::SeqCst);
     }
 }
 
@@ -1101,6 +1444,7 @@ impl RelayService {
             broadcast_seen: AtomicI64::new(seen),
             answers: Mutex::new(Vec::new()),
             old_build_refused: AtomicBool::new(false),
+            joining: AtomicBool::new(false),
             answering: Mutex::new(()),
             stale_authors: Mutex::new(BTreeSet::new()),
         });
@@ -1262,9 +1606,12 @@ impl RelayService {
 
     /// Joins the group of the device of this account that shows `code`.
     /// `replace` swaps this ledger's entries for the group's (a backup is
-    /// saved first); otherwise they are merged into the group.
+    /// saved first); otherwise they are merged into the group. Returns when the
+    /// group's ledger is here; [`crate::p2p::loading`] tells how far it is, and
+    /// [`crate::p2p::cancel_load`] stops it and leaves everything as it was.
     pub fn join(&self, code: &str, replace: bool) -> P2pResult<RelayJoin> {
         let shared = &self.shared;
+        let _joining = Joining::begin(shared);
         let pair_key = crypto::pairing_key(
             code,
             &pairing_salt(&shared.account_id),
@@ -1274,8 +1621,9 @@ impl RelayService {
             "t": "pair-request",
             "proof": pairing_proof(&pair_key, shared.link.device_id(), &shared.account_id),
             "name": shared.link.device_name(),
-            // This build understands the number of a ledger.
+            // This build understands the number of a ledger and packed pages.
             "ledgers": true,
+            "packed": true,
         });
         // The last poll of a service stopped just now would take the answer off the server.
         let polls = std::mem::take(&mut *lock(last_polls()));
@@ -1333,6 +1681,7 @@ impl RelayService {
                                 .get("base")
                                 .and_then(Value::as_str)
                                 .map(str::to_owned),
+                            packed: secret.get("packed") == Some(&Value::Bool(true)),
                             past: transport::text_list(secret.get("past")),
                             ledger: secret
                                 .get("ledger")
@@ -1371,29 +1720,46 @@ impl RelayService {
         host: Option<(String, String)>,
     ) -> P2pResult<RelayJoin> {
         let shared = &self.shared;
-        // With an old key it was reading the feed all along and may have passed
-        // over what the host already sealed with the new one.
-        let was_reading = shared.link.group_key().is_some();
-        let backup = shared
-            .link
-            .enter_group(
-                &given.key,
-                given.base.as_deref(),
-                replace,
-                &given.past,
-                host.as_ref().map(|(id, _)| id.as_str()),
-                &given.ledger,
-            )?
-            .backup;
+        let loading = shared.link.loading();
+        loading.begin();
+        let (entered, before) = shared.link.enter_group(
+            &given.key,
+            given.base.as_deref(),
+            replace,
+            &given.past,
+            host.as_ref().map(|(id, _)| id.as_str()),
+            &given.ledger,
+        )?;
+        let backup = entered.backup;
         *lock(&shared.last_error) = None;
         let engine = SyncEngine::attach(shared.link.db_path())?;
         shared.link.with_db_lock(|| {
-            if host.is_some() && !was_reading {
+            // The host sends everything after its answer, and nothing has read
+            // the feed since the question (see `Shared::joining`).
+            if host.is_some() {
                 position::taken_in(&engine)
             } else {
                 position::ask_for_all(&engine)
             }
         })?;
+        let (mut received, mut unfinished) = (0, false);
+        if given.packed {
+            match self.first_load(&engine, &loading.track(true)) {
+                Ok(done) => (received, unfinished) = done,
+                Err(error) if error.code == ErrorCode::LoadCancelled => {
+                    match before.map(|before| shared.link.go_back(before)) {
+                        Some(Ok(true)) => return Err(error),
+                        Some(Err(error)) => return Err(error),
+                        // It stays in the group, and the ledger comes later.
+                        Some(Ok(false)) | None => unfinished = true,
+                    }
+                }
+                Err(error) => {
+                    shared.fail(&error);
+                    unfinished = true;
+                }
+            }
+        }
         shared.nudge.store(true, Ordering::SeqCst);
         let (peer_device_id, peer_name) = host.unwrap_or_default();
         Ok(RelayJoin {
@@ -1401,7 +1767,43 @@ impl RelayService {
             peer_device_id,
             peer_name,
             backup,
+            received,
+            unfinished,
         })
+    }
+
+    /// Takes the ledger the host sends after its answer. Returns the changes
+    /// that took effect and whether the ledger is still missing.
+    fn first_load(&self, engine: &SyncEngine, track: &Track<'_>) -> P2pResult<(u64, bool)> {
+        let shared = &self.shared;
+        let stopped = || shared.stopped();
+        track.show(None)?;
+        // First what this device has of its own: the ledger that comes would
+        // go back up behind it (see `Place::quiet`).
+        let sent = push_pending(&shared.link, engine, &shared.client, &stopped)?;
+        let mut done = RelayExchange { sent, received: 0 };
+        let began = Instant::now();
+        let mut unfinished = true;
+        while unfinished && !shared.stopped() && began.elapsed() < LOAD_SILENCE {
+            track.show(None)?;
+            let pulled = pull(
+                &shared.link,
+                engine,
+                &shared.client,
+                LOAD_POLL_S,
+                &stopped,
+                track,
+                true,
+            )?;
+            done.received += pulled.received;
+            shared.note_pull(&pulled);
+            unfinished = !pulled.loaded;
+            if pulled.broken_off {
+                break;
+            }
+        }
+        shared.record(&Ok(done));
+        Ok((done.received, unfinished))
     }
 
     // ----- recovery key --------------------------------------------------------
@@ -1438,6 +1840,7 @@ impl RelayService {
             base: saved.base.clone(),
             past: Vec::new(),
             ledger: saved.ledger.clone(),
+            packed: false,
         };
         self.adopt(&given, replace, None)
     }
