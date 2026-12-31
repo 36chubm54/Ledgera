@@ -28,6 +28,10 @@ pub(crate) struct Loading {
     state: Mutex<Option<State>>,
     owners: AtomicU64,
     cancelled: AtomicBool,
+    /// Held by the one exchange with the relay that takes a whole ledger, and
+    /// by the one that sends it: a second one would do the same again.
+    pub taking: Mutex<()>,
+    pub sending: Mutex<()>,
 }
 
 /// One load; what it said last leaves the screen with it.

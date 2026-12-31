@@ -150,15 +150,39 @@ pub(crate) fn pack(
     next: i64,
     changes: &[Change],
 ) -> P2pResult<String> {
-    let failed = |error: std::io::Error| error.to_string();
     let numbered: Vec<(i64, &Change)> = changes
         .iter()
         .map(|change| (change.lseq, change))
         .collect();
+    seal_packed(keys, &numbered, &page_aad(since, next))
+}
+
+/// Compressed first and then sealed; `aad` as in [`GroupKeys::seal_bytes`].
+pub(crate) fn seal_packed(
+    keys: &GroupKeys,
+    content: &impl Serialize,
+    aad: &[u8],
+) -> P2pResult<String> {
+    let failed = |error: std::io::Error| error.to_string();
     let mut deflated = DeflateEncoder::new(Vec::new(), Compression::fast());
-    let text = serde_json::to_vec(&numbered).map_err(|error| error.to_string())?;
+    let text = serde_json::to_vec(content).map_err(|error| error.to_string())?;
     deflated.write_all(&text).map_err(failed)?;
-    keys.seal_bytes(&deflated.finish().map_err(failed)?, &page_aad(since, next))
+    keys.seal_bytes(&deflated.finish().map_err(failed)?, aad)
+}
+
+/// What [`seal_packed`] sealed.
+pub(crate) fn open_packed<T: serde::de::DeserializeOwned>(
+    keys: &GroupKeys,
+    packed: &str,
+    aad: &[u8],
+) -> P2pResult<T> {
+    let deflated = keys.open_bytes(packed, aad)?;
+    let mut text = Vec::new();
+    DeflateDecoder::new(deflated.as_slice())
+        .take(MAX_UNPACKED)
+        .read_to_end(&mut text)
+        .map_err(|error| error.to_string())?;
+    serde_json::from_slice(&text).map_err(|error| error.to_string().into())
 }
 
 pub(crate) fn unpack(
@@ -167,14 +191,7 @@ pub(crate) fn unpack(
     next: i64,
     packed: &str,
 ) -> P2pResult<Vec<Change>> {
-    let deflated = keys.open_bytes(packed, &page_aad(since, next))?;
-    let mut text = Vec::new();
-    DeflateDecoder::new(deflated.as_slice())
-        .take(MAX_UNPACKED)
-        .read_to_end(&mut text)
-        .map_err(|error| error.to_string())?;
-    let numbered: Vec<(i64, Change)> =
-        serde_json::from_slice(&text).map_err(|error| error.to_string())?;
+    let numbered: Vec<(i64, Change)> = open_packed(keys, packed, &page_aad(since, next))?;
     Ok(numbered
         .into_iter()
         .map(|(lseq, change)| Change { lseq, ..change })

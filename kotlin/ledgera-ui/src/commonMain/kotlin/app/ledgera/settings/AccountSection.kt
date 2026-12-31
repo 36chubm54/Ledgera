@@ -133,7 +133,7 @@ fun AccountSection(
         }
     }
 
-    if (state.joinOpen) CloudJoinDialog(state.busy, state.error, viewModel::join, viewModel::closeJoin)
+    if (state.joinOpen) CloudJoinDialog(state, viewModel::join, viewModel::cancelLoad, viewModel::closeJoin)
     CloudJoinChoiceDialog(state, viewModel)
     RestoreOfferDialog(state, viewModel)
     RecoveryKeyDialog(state, viewModel, fileActions)
@@ -227,8 +227,10 @@ private fun SignedInContent(
             color = Ledgera.colors.muted,
         )
     }
-    if (state.needsPairing) {
+    if (state.showsJoinForm) {
         CloudJoinForm(state, viewModel)
+    } else if (state.loading != null && !state.joinOpen) {
+        CloudLoadRow(state, viewModel)
     } else if (status?.running == true) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = viewModel::syncNow, enabled = !state.busy) { LText("Exchange now") }
@@ -514,6 +516,15 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
     }
 }
 
+/** In place of the button that began it: how far the ledger of the group is. */
+@Composable
+private fun CloudLoadRow(state: AccountUiState, viewModel: AccountViewModel) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = {}, enabled = false, colors = progressButtonColors(true)) { LText(loadingText(state.loading?.percent)) }
+        CancelLoadButton(state.cancelling, viewModel::cancelLoad)
+    }
+}
+
 /** On a new device of the account: the code another device of the account shows. */
 @Composable
 fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
@@ -540,8 +551,12 @@ fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
             style = MaterialTheme.typography.bodySmall,
         )
         PairingCodeField(code, busy = state.busy) { code = it }
-        Button(onClick = { viewModel.join(code) }, enabled = valid && !state.busy) {
-            LText(if (state.busy) "Joining…" else "Join")
+        if (state.loading != null) {
+            CloudLoadRow(state, viewModel)
+        } else {
+            Button(onClick = { viewModel.join(code) }, enabled = valid && !state.busy) {
+                LText(if (state.busy) "Joining…" else "Join")
+            }
         }
         if (state.account?.hasKeyBackup == true) {
             var recoveryKey by remember { mutableStateOf("") }
@@ -794,7 +809,9 @@ private fun isWholePairingCode(code: String) = code.count { it.isLetterOrDigit()
 
 /** The code of another device of the account, for a device that is in a group already. */
 @Composable
-internal fun CloudJoinDialog(busy: Boolean, error: String?, onJoin: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun CloudJoinDialog(state: AccountUiState, onJoin: (String) -> Unit, onCancelLoad: () -> Unit, onDismiss: () -> Unit) {
+    val busy = state.busy
+    val loading = state.loading
     var code by remember { mutableStateOf("") }
     val initialFocus = rememberInitialFocusRequester()
     val dismiss = { if (!busy) onDismiss() }
@@ -819,13 +836,27 @@ internal fun CloudJoinDialog(busy: Boolean, error: String?, onJoin: (String) -> 
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.muted,
                 )
-                FormErrors(error)
+                FormErrors(state.error)
             }
         },
         confirmButton = {
-            Button(onClick = submit, enabled = !busy && isWholePairingCode(code)) { LText(if (busy) "Joining…" else "Join") }
+            Button(onClick = submit, enabled = !busy && isWholePairingCode(code), colors = progressButtonColors(loading != null)) {
+                LText(
+                    when {
+                        loading != null -> loadingText(loading.percent)
+                        busy -> "Joining…"
+                        else -> "Join"
+                    },
+                )
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { LText("Cancel") } },
+        dismissButton = {
+            if (loading != null) {
+                CancelLoadButton(state.cancelling, onCancelLoad)
+            } else {
+                TextButton(onClick = onDismiss, enabled = !busy) { LText("Cancel") }
+            }
+        },
     )
 }
 

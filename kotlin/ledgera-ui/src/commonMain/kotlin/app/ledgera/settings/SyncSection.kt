@@ -330,7 +330,7 @@ fun SyncSection(viewModel: SyncViewModel) {
 /** Devices found on the network that are not paired with this one: a tap connects. */
 /** A button that is blocked while [working], yet the text on it is there to be read. */
 @Composable
-private fun progressButtonColors(working: Boolean) = if (working) {
+internal fun progressButtonColors(working: Boolean) = if (working) {
     ButtonDefaults.buttonColors(
         disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
         disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -361,7 +361,7 @@ private fun UnfinishedLoadRow(load: UnfinishedLoad, state: SyncUiState, onRetry:
 
 /** The page being fetched is waited for, so the load may end a moment later. */
 @Composable
-private fun CancelLoadButton(cancelling: Boolean, onCancel: () -> Unit) {
+internal fun CancelLoadButton(cancelling: Boolean, onCancel: () -> Unit) {
     TextButton(onClick = onCancel, enabled = !cancelling) { LText(if (cancelling) "Cancelling…" else "Cancel") }
 }
 

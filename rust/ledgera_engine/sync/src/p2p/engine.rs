@@ -718,6 +718,18 @@ impl SyncEngine {
             .map_err(sql_err)
     }
 
+    /// How many journal entries come after `lseq`, up to `through`.
+    pub(crate) fn left_between(&self, lseq: i64, through: i64) -> P2pResult<u64> {
+        self.conn
+            .one(
+                "SELECT COUNT(*) FROM sync_entities WHERE lseq > ?1 AND lseq <= ?2",
+                [lseq, through],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(i64::unsigned_abs)
+            .map_err(sql_err)
+    }
+
     /// Where the edits made on this device end. What an exchange or a join
     /// writes does not count.
     pub(crate) fn last_edit(&self) -> Option<i64> {

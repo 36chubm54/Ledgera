@@ -110,6 +110,28 @@ write at once. Local-network sync must be running first.
   relay sees neither the code nor the key. Both devices then send their whole
   journal again, so the newcomer gets the ledger; `replace` swaps the
   newcomer's entries for the group's after a backup, as on the network.
+- **The first load.** Changes sealed one by one do not compress and take one
+  write each, so a load goes in packed pages: up to 2000 changes compressed
+  first and then sealed as a whole, inside one change of the feed with the
+  entity `key:page:<nonce>`. The seal covers that entity. The relay sees one
+  more opaque blob and needs no change. A build that does not know packed
+  pages takes them for a marker without a signature and passes over them, so
+  they are used only where no such build misses anything:
+  - the newcomer says `"packed": true` in its `pair-request`; the host packs
+    everything when the two are alone in the account, otherwise only what it
+    has already sent one by one (the third device has that);
+  - a `resync:` marker that ends with `:packed` asks for packed pages;
+  - a device alone in its account packs its first upload.
+
+  A page says how many changes are left after it. The newcomer gathers the
+  pages in memory and writes them in one transaction
+  (`intake::take_whole`), and `relay_join` returns when that is done. While it
+  waits, `sync_loading` gives the percent (half download, half writing, as on
+  the network) and `sync_cancel_load` puts back the ledger and the group from
+  before the join. After 60 s without a new page `relay_join` returns with
+  `unfinished`: nothing is half written, and the puller goes on by itself.
+  With a host of an earlier build the join returns at once and the ledger
+  comes page by page, as before.
 - **Starting over.** What the exchange remembers is in one module,
   `sync/src/relay/position.rs`. Requests run without the ledger lock, so a
   restart ("send everything again": a newcomer, a `resync:` marker, another

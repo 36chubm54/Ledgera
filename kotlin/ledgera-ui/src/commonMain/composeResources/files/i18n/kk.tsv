@@ -843,6 +843,8 @@ Merge them with the group's data, so every device gets them, or replace them wit
 Replace with the group's data	Топ деректерімен ауыстыру
 Merge	Біріктіру
 Joined the group of {name}. Your previous entries were saved to {path}	{name} тобына қосылды. Бұрынғы жазбалар {path} файлына сақталды
+Joined the group of {name}. The ledger is still on its way: keep both devices on, it arrives by itself	{name} тобына қосылды. Есеп әлі жүктелген жоқ: екі құрылғыны да қосулы ұстаңыз, ол өзі келеді
+Joined the group of {name}. Your previous entries were saved to {path}. The ledger is still on its way: keep both devices on, it arrives by itself	{name} тобына қосылды. Бұрынғы жазбалар {path} файлына сақталды. Есеп әлі жүктелген жоқ: екі құрылғыны да қосулы ұстаңыз, ол өзі келеді
 Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.	{amount} {currency} артық төленді: төлем екі құрылғыда жазылған болуы мүмкін. Тарихты тексеріп, артығын жойыңыз.
 Restore all your versions?	Барлық нұсқаларыңызды қайтару керек пе?
 Keep all as is?	Барлығын сол күйінде қалдыру керек пе?

@@ -792,6 +792,20 @@ impl Shared {
         }
     }
 
+    /// Takes a join back: the ledger and its group are what they were.
+    fn go_back(&self, held: &Held<'_>, copy: LedgerBefore, key: Option<Vec<u8>>) -> P2pResult<()> {
+        // It must not read the ledger in the middle, nor keep what it knew.
+        let mut reader = lock(&self.reader);
+        *reader = None;
+        copy.put_back()?;
+        self.group.go_back(held, key)?;
+        drop(reader);
+        self.forget_old_group();
+        let pins = saved_pins(&SyncEngine::attach(&self.db_path)?)?;
+        *lock(&self.pins) = pins;
+        Ok(())
+    }
+
     fn serve_changes(
         &self,
         peer: &str,
@@ -1950,7 +1964,7 @@ impl P2pService {
                 Err(error) => {
                     // The old entries may be cleared already.
                     if let Some(copy) = copy {
-                        self.go_back(&held, copy, key)?;
+                        self.shared.go_back(&held, copy, key)?;
                     }
                     return Err(error);
                 }
@@ -1978,7 +1992,7 @@ impl P2pService {
             // An entry typed in meanwhile would be lost: the device stays in
             // the group then, with its load unfinished.
             if SyncEngine::attach(&self.shared.db_path)?.last_edit() == edits {
-                self.go_back(&held, copy, key)?;
+                self.shared.go_back(&held, copy, key)?;
                 drop(held);
                 self.group_changed();
                 return Err(loading::cancelled());
@@ -1997,21 +2011,6 @@ impl P2pService {
             received: received.unwrap_or(0),
             backup: entered.backup,
         })
-    }
-
-    /// Takes a join back: the ledger and its group are what they were.
-    fn go_back(&self, held: &Held<'_>, copy: LedgerBefore, key: Option<Vec<u8>>) -> P2pResult<()> {
-        let shared = &self.shared;
-        // It must not read the ledger in the middle, nor keep what it knew.
-        let mut reader = lock(&shared.reader);
-        *reader = None;
-        copy.put_back()?;
-        shared.group.go_back(held, key)?;
-        drop(reader);
-        shared.forget_old_group();
-        let pins = saved_pins(&SyncEngine::attach(&shared.db_path)?)?;
-        *lock(&shared.pins) = pins;
-        Ok(())
     }
 
     /// Stops the first load the person began on this device.
@@ -2428,11 +2427,16 @@ impl HostLink {
         past: &[String],
         host: Option<&str>,
         ledger: &str,
-    ) -> P2pResult<Entered> {
-        let group = &self.0.group;
-        let base = group.check_base(self.0.base_currency().as_deref(), group_base, replace)?;
+    ) -> P2pResult<(Entered, Option<BeforeEntry>)> {
+        let shared = &self.0;
+        let base = shared
+            .group
+            .check_base(shared.base_currency().as_deref(), group_base, replace)?;
         self.with_held_lock(|held| {
-            group.enter(
+            let old_key = shared.group.key();
+            // Without room for a copy the device joins all the same.
+            let copy = LedgerBefore::keep(&shared.db_path).ok();
+            let entered = shared.group.enter(
                 held,
                 &Entry {
                     key,
@@ -2441,11 +2445,54 @@ impl HostLink {
                     past,
                     host,
                     ledger,
-                    own_name: &self.0.name,
+                    own_name: &shared.name,
                 },
-            )
+            );
+            match (entered, copy) {
+                (Ok(entered), copy) => {
+                    let edits = SyncEngine::attach(&shared.db_path)?.last_edit();
+                    let before = copy.map(|copy| BeforeEntry {
+                        copy,
+                        key: old_key,
+                        edits,
+                    });
+                    Ok((entered, before))
+                }
+                (Err(error), copy) => {
+                    // The old entries may be cleared already.
+                    if let Some(copy) = copy {
+                        shared.go_back(held, copy, old_key)?;
+                    }
+                    Err(error)
+                }
+            }
         })
     }
+
+    /// Takes [`Self::enter_group`] back. `false`: the person has made an entry
+    /// since, which would be lost, so the device stays in the group.
+    pub(crate) fn go_back(&self, before: BeforeEntry) -> P2pResult<bool> {
+        self.with_held_lock(|held| {
+            if SyncEngine::attach(&self.0.db_path)?.last_edit() != before.edits {
+                return Ok(false);
+            }
+            self.0.go_back(held, before.copy, before.key)?;
+            Ok(true)
+        })
+    }
+
+    /// How far a whole ledger on its way here is, whichever way it comes.
+    pub(crate) fn loading(&self) -> &Loading {
+        &self.0.loading
+    }
+}
+
+/// This device before it entered a group: see [`HostLink::go_back`].
+pub(crate) struct BeforeEntry {
+    copy: LedgerBefore,
+    key: Option<Vec<u8>>,
+    /// See [`SyncEngine::last_edit`].
+    edits: Option<i64>,
 }
 
 /// Incoming connections served at once. A device talks to a handful of

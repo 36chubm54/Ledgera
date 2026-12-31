@@ -537,7 +537,7 @@ pub(crate) fn forget_account(engine: &SyncEngine) -> P2pResult<()> {
     set(engine, ACCOUNT_SHARED_KEY, "0")
 }
 
-fn account_shared(engine: &SyncEngine) -> P2pResult<bool> {
+pub(crate) fn account_shared(engine: &SyncEngine) -> P2pResult<bool> {
     Ok(get(engine, ACCOUNT_SHARED_KEY)?.as_deref() == Some("1"))
 }
 

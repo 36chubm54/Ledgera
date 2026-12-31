@@ -22,6 +22,9 @@ use crate::p2p::{P2pResult, SyncEngine};
 const READ_KEY: &str = "relay_pull_seq";
 /// How far into this device's journal the relay has.
 const SENT_KEY: &str = "relay_push_lseq";
+/// The journal up to here goes up in packed pages (see `relay::PAGE_MARK`),
+/// the last of which says so; empty when nothing does.
+const PACKED_KEY: &str = "relay_push_packed";
 /// Counts the restarts: see [`Turn`].
 const TURN_KEY: &str = "relay_turn";
 const ACCOUNT_KEY: &str = "relay_account";
@@ -84,7 +87,22 @@ pub(super) fn signed_in(
 /// device that has nothing yet came in, or this one entered a group.
 pub(crate) fn send_all_again(engine: &SyncEngine) -> P2pResult<()> {
     end_turn(engine)?;
+    set(engine, PACKED_KEY, "")?;
     set(engine, SENT_KEY, "0")
+}
+
+/// The same for a device that reads packed pages. The others may not, but what
+/// went up before they had one by one. `nobody_else`: there are no others, so
+/// all of it goes packed.
+pub(super) fn send_all_packed(engine: &SyncEngine, nobody_else: bool) -> P2pResult<()> {
+    let through = if nobody_else {
+        engine.ingest()?;
+        engine.last_lseq()?
+    } else {
+        sent_through(engine)?.max(packed_through(engine)?.unwrap_or(0))
+    };
+    send_all_again(engine)?;
+    set(engine, PACKED_KEY, &through.to_string())
 }
 
 /// The others are asked to send their whole ledgers with the next push.
@@ -171,8 +189,26 @@ pub(super) fn sent(engine: &SyncEngine, turn: Turn, through: i64) -> P2pResult<(
     set(engine, SENT_KEY, &through.to_string())
 }
 
+/// How far the journal goes up in packed pages; `None` when it does not.
+pub(super) fn packed_through(engine: &SyncEngine) -> P2pResult<Option<i64>> {
+    Ok(text(engine, PACKED_KEY)?.and_then(|through| through.parse().ok()))
+}
+
+/// [`sent`] for a packed page; after the `last` one the changes go one by one.
+pub(super) fn sent_packed(
+    engine: &SyncEngine,
+    turn: Turn,
+    through: i64,
+    last: bool,
+) -> P2pResult<()> {
+    if self::turn(engine)? == turn && last {
+        set(engine, PACKED_KEY, "")?;
+    }
+    sent(engine, turn, through)
+}
+
 pub(super) fn all_sent(engine: &SyncEngine) -> P2pResult<bool> {
-    Ok(sent_through(engine)? >= engine.last_lseq()?)
+    Ok(packed_through(engine)?.is_none() && sent_through(engine)? >= engine.last_lseq()?)
 }
 
 /// Whether the relay should hear from this device, which uses the key with
@@ -344,7 +380,7 @@ mod tests {
     #[test]
     fn what_each_event_does_to_the_position() {
         type Event = fn(&SyncEngine) -> P2pResult<()>;
-        let cases: [(&str, Event, Place, bool); 9] = [
+        let cases: [(&str, Event, Place, bool); 10] = [
             (
                 "the same sign-in",
                 |e| signed_in(e, "me", Some(1)).map(|_| ()),
@@ -364,6 +400,12 @@ mod tests {
                 false,
             ),
             ("a newcomer", send_all_again, (0, 7, false), false),
+            (
+                "a newcomer that reads packed pages",
+                |e| send_all_packed(e, false),
+                (0, 7, false),
+                false,
+            ),
             ("the others are asked", ask_for_all, (5, 7, true), false),
             ("a new key", |e| key_moved(e, "mark"), (5, 7, false), false),
             ("the group is left", group_left, (0, 7, false), false),
@@ -405,6 +447,29 @@ mod tests {
         sent(&engine, now, 4).unwrap();
         asked_for_all(&engine, now).unwrap();
         assert_eq!(place(&engine), (9, 7, false));
+    }
+
+    /// Only what the others have goes packed, and the last page says that it is
+    /// the last, even an empty one.
+    #[test]
+    fn a_ledger_goes_packed_up_to_where_the_others_have_it() {
+        let engine = synced("packed");
+        send_all_packed(&engine, false).unwrap();
+        assert_eq!(packed_through(&engine).unwrap(), Some(5));
+        assert!(!all_sent(&engine).unwrap());
+        let now = turn(&engine).unwrap();
+        sent_packed(&engine, now, 3, false).unwrap();
+        // A second newcomer in the middle of the first one's ledger.
+        send_all_packed(&engine, false).unwrap();
+        assert_eq!(packed_through(&engine).unwrap(), Some(5));
+        sent_packed(&engine, now, 5, true).unwrap();
+        assert_eq!(packed_through(&engine).unwrap(), Some(5), "an ended turn");
+        sent_packed(&engine, turn(&engine).unwrap(), 5, true).unwrap();
+        assert_eq!(packed_through(&engine).unwrap(), None);
+        // One that does not read them gets all of it one by one.
+        send_all_packed(&engine, true).unwrap();
+        send_all_again(&engine).unwrap();
+        assert_eq!(packed_through(&engine).unwrap(), None);
     }
 
     #[test]
