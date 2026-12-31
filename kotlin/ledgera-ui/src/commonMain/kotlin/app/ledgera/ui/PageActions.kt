@@ -143,7 +143,10 @@ internal fun Modifier.shownAboveCreateButton(): Modifier {
     return bringIntoViewRequester(requester).onSizeChanged { size = it }
 }
 
-/** [CreateButton] as [scroll] shows it. */
+/**
+ * [CreateButton] as [scroll] shows it, with the edge of the page around it. The edge is inside of what
+ * fades: a fading layer is cut at its bounds, and the shadow would end in a rectangle.
+ */
 @Composable
 internal fun ScrollingCreateButton(actions: List<PageAction>, scroll: CreateButtonScroll, modifier: Modifier = Modifier) {
     AnimatedVisibility(
@@ -151,7 +154,7 @@ internal fun ScrollingCreateButton(actions: List<PageAction>, scroll: CreateButt
         modifier,
         enter = fadeIn(LedgeraMotion.feedback()) + scaleIn(LedgeraMotion.feedback(), initialScale = 0.6f),
         exit = fadeOut(LedgeraMotion.feedback()) + scaleOut(LedgeraMotion.feedback(), targetScale = 0.6f),
-    ) { CreateButton(actions) }
+    ) { CreateButton(actions, Modifier.padding(LedgeraSpacing.page)) }
 }
 
 /** The "+" of a phone: does the only action at once, or opens the choice and turns into a cross. */

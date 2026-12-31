@@ -1,5 +1,13 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
@@ -106,6 +114,31 @@ class PageActionsTest {
             rows = 0
             settle()
             assertTrue(has("Add"))
+        }
+    }
+
+    /** A fading layer is cut at its bounds: without room in it the shadow ended in a rectangle until the end. */
+    @Test
+    fun theShadowOfTheCreateButtonIsWholeWhileItAppears() = onUiThread {
+        val scroll = CreateButtonScroll().apply { shown = false }
+        ImageComposeScene(200, 200).use { scene ->
+            scene.setContent {
+                Box(Modifier.fillMaxSize().background(Color.White), Alignment.BottomEnd) {
+                    ScrollingCreateButton(listOf(action("Add debt")), scroll)
+                }
+            }
+            repeat(3) { scene.render(it * 16_000_000L) }
+            scroll.shown = true
+            // Just under the button, on its axis.
+            val shades = (3..60).map { frame ->
+                val pixels = scene.render(frame * 16_000_000L).toComposeImageBitmap().toPixelMap()
+                val x = 200 - 24 - 28
+                val bottom = (199 downTo 0).first { pixels[x, it].luminance() < .5f || it == 0 }
+                if (bottom == 0) null else 1f - pixels[x, bottom + 3].luminance()
+            }
+            assertTrue(checkNotNull(shades.last()) > .02f, "the button at rest has a shadow")
+            val appearing = shades.filterNotNull().takeWhile { it != shades.last() }
+            assertTrue(appearing.isNotEmpty() && appearing.all { it > .01f }, "$shades")
         }
     }
 

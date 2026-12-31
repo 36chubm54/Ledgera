@@ -128,7 +128,7 @@ fun PageScaffold(
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.page).height(2.dp))
         }
         if (createButton) {
-            ScrollingCreateButton(create, createScroll, Modifier.align(Alignment.BottomEnd).padding(LedgeraSpacing.page))
+            ScrollingCreateButton(create, createScroll, Modifier.align(Alignment.BottomEnd))
         }
     }
 }

@@ -76,6 +76,20 @@ class FiguresTest {
     }
 
     @Test
+    fun theAmountsOfAColumnStandUnderTheChart() {
+        val bars = listOf(CashflowBar("2026-01", money("5.00"), money("4.00"), income, expenses))
+        screen({ CashflowChart(bars, open, labelStep = 1, stretchToWidth = true) }) {
+            val chart = nodes().first { SemanticsProperties.Focused in it.config }.boundsInRoot
+            press(Key.Tab)
+            press(Key.DirectionRight)
+            assertEquals(chart, nodes().first { SemanticsProperties.Focused in it.config }.boundsInRoot, "the chart stays in its place")
+            val texts = nodes().filter { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "2026-01" || it.text.startsWith("Expenses: ") } == true }
+            assertEquals(2, texts.size)
+            assertTrue(texts.all { it.boundsInRoot.top >= chart.bottom })
+        }
+    }
+
+    @Test
     fun aColumnIsReachedByTheKeyboard() {
         val bars = List(3) { CashflowBar("2026-0${it + 1}", money("5.00"), money("0.00"), OperationFilter(category = "$it"), null) }
         screen({ CashflowChart(bars, open, labelStep = 1, stretchToWidth = true) }) {
