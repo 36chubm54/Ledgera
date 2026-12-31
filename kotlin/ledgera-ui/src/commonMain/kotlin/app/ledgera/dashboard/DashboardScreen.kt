@@ -567,7 +567,7 @@ private fun GoalsCard(snapshot: DashboardSnapshot, selectedId: Long?, viewModel:
                             // A phone has them on a line of their own, which would stand empty.
                             val actionsShown = selectedId == goal.id
                             if (actionsShown || !phone) WhenEditable {
-                                Row(Modifier.alpha(if (actionsShown) 1f else 0f)) {
+                                FlowRow(Modifier.alpha(if (actionsShown) 1f else 0f)) {
                                     TextButton(onClick = { onEdit(goal) }, enabled = actionsShown) { LText("Edit") }
                                     if (!goal.isCompleted) {
                                         TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }, enabled = actionsShown) { LText("Complete") }
