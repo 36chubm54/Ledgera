@@ -1600,3 +1600,36 @@ fn a_device_joins_a_group_whose_system_wallet_has_another_uuid() {
         );
     }
 }
+
+#[test]
+fn a_backup_of_a_ledger_with_budgets_of_two_devices_restores() {
+    let (a, b) = pair("budgets_backup");
+    let budget = |device: &Device, end: &str| {
+        budget_create(
+            &device.path,
+            BudgetCreatePayload {
+                category: "Food",
+                scope_type: "category",
+                scope_value: "Food",
+                start_date: "2026-06-01",
+                end_date: end,
+                limit_base: 100.0,
+                limit_base_minor: 10_000,
+                include_mandatory: false,
+            },
+        )
+        .unwrap();
+    };
+    // Neither device knows of the budget of the other yet.
+    budget(&a, "2026-06-30");
+    budget(&b, "2026-06-15");
+    sync(&a, &b);
+    let budgets = "SELECT category, start_date, end_date FROM budgets";
+    let both = a.rows(budgets);
+    assert_eq!(both.len(), 2);
+
+    let backup = format!("{}.json", a.path);
+    export_full_backup_json(&a.path, &backup).unwrap();
+    import_full_backup_json(&a.path, &backup).unwrap();
+    assert_eq!(a.rows(budgets), both);
+}

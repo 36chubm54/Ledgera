@@ -873,38 +873,7 @@ fn validate_payload(conn: &Connection, payload: &JsonValue) -> StorageResult<Vec
             }
         }
     }
-    if table_exists(conn, "budgets")? {
-        let mut scopes = HashSet::new();
-        for (index, value) in budgets.iter().enumerate() {
-            let row = value.as_object().unwrap();
-            let scope_type = row["scope_type"].as_str().unwrap();
-            let scope_value = row["scope_value"].as_str().unwrap();
-            let start_date = row["start_date"].as_str().unwrap();
-            let end_date = row["end_date"].as_str().unwrap();
-            let key = format!("{scope_type}|{scope_value}|{start_date}|{end_date}");
-            if !scopes.insert(key) {
-                return Err(format!(
-                    "Backup contains duplicate budget at row {}",
-                    index + 1
-                ));
-            }
-            for previous in budgets.iter().take(index) {
-                let previous = previous.as_object().unwrap();
-                let previous_start = previous["start_date"].as_str().unwrap();
-                let previous_end = previous["end_date"].as_str().unwrap();
-                if previous["scope_type"] == row["scope_type"]
-                    && previous["scope_value"] == row["scope_value"]
-                    && previous_start <= end_date
-                    && previous_end >= start_date
-                {
-                    return Err(format!(
-                        "Backup contains overlapping budgets for '{}'",
-                        scope_value
-                    ));
-                }
-            }
-        }
-    }
+    // Budgets for the same thing may overlap: two devices each made one before they met.
     Ok(budgets)
 }
 

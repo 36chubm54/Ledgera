@@ -203,6 +203,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- A backup of a ledger with two budgets for the same category and overlapping dates restores again. Such budgets come from two synced devices that each made one before they met, and the copy was refused as damaged.
+- Kotlin clients: a budget takes a category of the program by the name the journal shows ("Обязательные"): typed so, it used to count nothing. Budgets show such categories translated too.
 - Analytics: the amounts of the chosen day or month stand under the cashflow chart. They stood over it, where the tallest bars ran into them. On a phone and a tablet the hint gives its place to them.
 - Journal, payments, budgets, settings lines and the circles of colors and icons darken in their own shape under a finger or a mouse, not as a rectangle over the rounded corners.
 - Android: under an open debt on a phone the whole payment opens its operation, not only the words "Show operation".
