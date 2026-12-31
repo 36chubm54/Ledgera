@@ -216,6 +216,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Android: the keyboard closes when a group is joined by address and code. It stayed open over the Sync page.
 - A device that cancelled its first load stayed among the paired devices of the one that gave the ledger, sometimes with a message that it had changed the sync key.
 - "Entries before replacement": copies made within one minute show the seconds, so they can be told apart.
 - The form of an operation names the categories of the program ("Комиссия", "Обязательные") in the language of the app, as the journal does. It showed "Commission".

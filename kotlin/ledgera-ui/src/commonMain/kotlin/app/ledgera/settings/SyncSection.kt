@@ -38,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -615,14 +617,21 @@ internal fun JoinSyncGroupDialog(
     // No code: connect to an already paired device at a typed address (VM with a forwarded port).
     val codeLength = code.count { it.isLetterOrDigit() }
     val valid = address.isNotBlank() && (codeLength == PAIRING_CODE_LENGTH || (device == null && codeLength == 0))
-    val submit: () -> Unit = { if (valid && !busy) onJoin(address, code) }
+    // The form closes once the group answers, and the keyboard would stay over the page behind it.
+    // It belongs to the window of the form, so the form has to put it away while it is still there.
+    fun submit(keyboard: SoftwareKeyboardController?) {
+        if (!valid || busy) return
+        keyboard?.hide()
+        onJoin(address, code)
+    }
     FormDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         properties = formProperties(address, code),
         title = { LText(if (device == null) "Join a group" else "Join ${device.name}") },
         text = {
+            val keyboard = LocalSoftwareKeyboardController.current
             Column(
-                Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(onDismiss, submit),
+                Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(onDismiss, { submit(keyboard) }),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 LText(
@@ -649,7 +658,9 @@ internal fun JoinSyncGroupDialog(
                 FormErrors(error)
             }
         },
-        confirmButton = { Button(onClick = submit, enabled = valid && !busy) { LText(
+        confirmButton = {
+            val keyboard = LocalSoftwareKeyboardController.current
+            Button(onClick = { submit(keyboard) }, enabled = valid && !busy) { LText(
                     when {
                         loading != null -> loadingText(loading.percent)
                         busy -> "Joining…"
