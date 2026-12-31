@@ -1574,10 +1574,6 @@ Card	Карта
 Savings	Жинақ
 Investments	Инвестициялар
 Target amount is required	Мақсатты соманы көрсетіңіз
-Allow notifications?	Хабарландыруларға рұқсат бересіз бе?
-Ledgera will tell you about auto-payments that are waiting and about sync when it needs your answer.	Ledgera автотөлемдер шешімді күтіп тұрғанда және синхрондауға жауабыңыз керек болғанда хабарлайды.
-You can change this later in Settings, General.	Мұны кейін баптаулардың «Жалпы» бөлімінде өзгертуге болады.
-Not now	Қазір емес
 Loading…	Жүктелуде…
 Loading: {percent}%	Жүктелуде: {percent}%
 Sending: {percent}%	Жіберілуде: {percent}%

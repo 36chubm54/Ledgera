@@ -217,7 +217,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                             notice = "Initial setup saved"
                         }
                     }
-                    app.background.FirstQuestion(backgroundWork)
+                    app.background.FirstQuestion()
                     LedgerBusyDialog(activity)
                 }
             }

@@ -138,6 +138,8 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Android: the suggestions of a category, a description and tags open between the field and the keyboard or over the field, and no longer cover the keyboard.
+- Android: on the first start only the system asks about notifications; the question of the app before it is gone.
 - Payments: a click on a template opens "Edit", "Add to records" and "Delete" under it, and another one hides them. The form of a template keeps only "Cancel" and "Save".
 - Android: a template in Payments and a debt in Debts open and close smoothly, and the list follows the one that opens. The payments of a debt come together with it, not a moment later. The loading line no longer flashes for what is read at once.
 - Dashboard: "Asset structure" looks the same with any number of categories: a ring beside the capital chart in a wide window, a bar of shares under the chart on a phone and in a narrow window. It was a bar for one category and a ring from the second on. The share of each category stands beside its name.

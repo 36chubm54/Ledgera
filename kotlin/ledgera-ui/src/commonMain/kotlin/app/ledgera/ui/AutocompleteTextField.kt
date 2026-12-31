@@ -17,19 +17,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +45,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.PopupProperties
 import app.ledgera.shortcuts.DialogShortcutMarker
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.shortcutOverlay
@@ -337,36 +332,6 @@ private fun TagColorPickerDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { LText("Cancel") } },
     )
-}
-
-@Composable
-private fun SuggestionMenu(
-    expanded: Boolean,
-    suggestions: List<String>,
-    menuWidth: Dp?,
-    onDismiss: () -> Unit,
-    onSuggestionSelected: (String) -> Unit,
-    selectedIndex: Int,
-) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        modifier = if (menuWidth == null) Modifier else Modifier.width(menuWidth),
-            // Keep keyboard focus in the text field while the suggestions are open.
-            properties = PopupProperties(focusable = false),
-    ) {
-        suggestions.forEachIndexed { index, suggestion ->
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        suggestion,
-                        color = if (index == selectedIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    )
-                },
-                onClick = { onSuggestionSelected(suggestion) },
-            )
-        }
-    }
 }
 
 internal fun autocompleteSuggestions(

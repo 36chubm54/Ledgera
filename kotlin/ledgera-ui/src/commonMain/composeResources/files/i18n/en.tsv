@@ -1574,10 +1574,6 @@ Card	Card
 Savings	Savings
 Investments	Investments
 Target amount is required	Target amount is required
-Allow notifications?	Allow notifications?
-Ledgera will tell you about auto-payments that are waiting and about sync when it needs your answer.	Ledgera will tell you about auto-payments that are waiting and about sync when it needs your answer.
-You can change this later in Settings, General.	You can change this later in Settings, General.
-Not now	Not now
 Loading…	Loading…
 Loading: {percent}%	Loading: {percent}%
 Sending: {percent}%	Sending: {percent}%

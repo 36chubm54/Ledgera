@@ -1574,10 +1574,6 @@ Card	Карта
 Savings	Накопления
 Investments	Инвестиции
 Target amount is required	Укажите целевую сумму
-Allow notifications?	Разрешить уведомления?
-Ledgera will tell you about auto-payments that are waiting and about sync when it needs your answer.	Ledgera сообщит, когда автоплатежи ждут решения и когда синхронизации нужен ваш ответ.
-You can change this later in Settings, General.	Позже это можно изменить в настройках, в разделе «Общие».
-Not now	Не сейчас
 Loading…	Загрузка…
 Loading: {percent}%	Загрузка: {percent}%
 Sending: {percent}%	Отправка: {percent}%
