@@ -170,6 +170,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Tag color: the window opens on the colors that can be chosen. New tags take colors in palette order and a taken one cannot be pressed, so with 15 tags or more every color in sight did nothing, without a word. Taken colors now come last, faded and explained. The color button also works after the comma that follows a tag, and without a tag it no longer looks as if it could be pressed.
 - A backup of a ledger with two budgets for the same category and overlapping dates restores again. Such budgets come from two synced devices that each made one before they met, and the copy was refused as damaged.
 - Kotlin Desktop: a budget takes a category of the program by the name the journal shows ("Обязательные"): typed so, it used to count nothing. Budgets show such categories translated too.
 - Journal, debts, payments, budgets, settings lines and the circles of colors and icons darken in their own shape under a finger or a mouse, not as a rectangle over the rounded corners.

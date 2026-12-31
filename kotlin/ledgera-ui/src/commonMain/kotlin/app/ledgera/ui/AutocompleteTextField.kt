@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -10,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -169,7 +171,8 @@ fun TagAutocompleteField(
         autocompleteSuggestions(token, suggestions, maxSuggestions, showSuggestionsOnBlank = true)
     }
     var showColorPicker by remember { mutableStateOf(false) }
-    val currentTag = token.normalizedTagForColor()
+    val currentTag = tagForColor(value)
+    val canColor = currentTag.isNotEmpty() && palette.isNotEmpty()
     val currentColor = tagColors[currentTag]
         ?: palette.firstOrNull { color -> color !in tagColors.values && color.isNotEmpty() }
         ?: ""
@@ -239,15 +242,16 @@ fun TagAutocompleteField(
                 selectedIndex = -1
                 showColorPicker = true
             },
-            enabled = currentTag.isNotEmpty() && palette.isNotEmpty(),
+            enabled = canColor,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
             shape = CircleShape,
         ) {
             Box(
                 Modifier
                     .size(24.dp)
-                    .background(currentColor.toComposeTagColor() ?: Color.Transparent, CircleShape)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                    // Without a tag there is nothing to color, and the button does not look as if there were.
+                    .background(currentColor.takeIf { canColor }?.toComposeTagColor() ?: Color.Transparent, CircleShape)
+                    .border(1.dp, if (canColor) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant, CircleShape),
             )
         }
         SuggestionMenu(
@@ -294,36 +298,40 @@ private fun TagColorPickerDialog(
         onDismissRequest = onDismiss,
         title = { LText("Tag color") },
         text = {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                modifier = Modifier
-                    .heightIn(max = 360.dp)
-                    .fillMaxWidth()
-                    .formKeyboardNavigation(onDismiss),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                items(palette + "") { color ->
-                    val occupied = color.isNotEmpty() && color in usedColors
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .background(
-                                if (color.isEmpty()) MaterialTheme.colorScheme.surfaceVariant
-                                else color.toComposeTagColor() ?: MaterialTheme.colorScheme.surfaceVariant,
-                                CircleShape,
-                            )
-                            .border(
-                                width = if (color == currentColor) 3.dp else 1.dp,
-                                color = if (color == currentColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                shape = CircleShape,
-                            )
-                            .clip(CircleShape)
-                            .clickable(enabled = !occupied, onClick = { onColorSelected(color) }),
-                        contentAlignment = androidx.compose.ui.Alignment.Center,
-                    ) {
-                        if (color.isEmpty()) {
-                            LText("×", style = MaterialTheme.typography.headlineMedium)
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (palette.any { it in usedColors }) Caption("Faded colors belong to other tags")
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .fillMaxWidth()
+                        .formKeyboardNavigation(onDismiss),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    items(tagColorChoices(palette, usedColors)) { color ->
+                        val occupied = color.isNotEmpty() && color in usedColors
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .alpha(if (occupied) TAKEN_ALPHA else 1f)
+                                .background(
+                                    if (color.isEmpty()) MaterialTheme.colorScheme.surfaceVariant
+                                    else color.toComposeTagColor() ?: MaterialTheme.colorScheme.surfaceVariant,
+                                    CircleShape,
+                                )
+                                .border(
+                                    width = if (color == currentColor) 3.dp else 1.dp,
+                                    color = if (color == currentColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                    shape = CircleShape,
+                                )
+                                .clip(CircleShape)
+                                .clickable(enabled = !occupied, onClick = { onColorSelected(color) }),
+                            contentAlignment = androidx.compose.ui.Alignment.Center,
+                        ) {
+                            if (color.isEmpty()) {
+                                LText("×", style = MaterialTheme.typography.headlineMedium)
+                            }
                         }
                     }
                 }
@@ -363,6 +371,19 @@ private fun SuggestionMenu(
     }
 }
 
+/**
+ * The colors that can be chosen, then "no color" (an empty string), then the taken ones.
+ * New tags get their colors in palette order, so in palette order a ledger with many tags
+ * would open the window on nothing but taken colors.
+ */
+internal fun tagColorChoices(palette: List<String>, usedColors: Set<String>): List<String> {
+    val (taken, free) = palette.partition { it in usedColors }
+    return free + "" + taken
+}
+
+/** Two tags never share a color, so one that is taken cannot be pressed. */
+private const val TAKEN_ALPHA = 0.25f
+
 internal fun autocompleteSuggestions(
     value: String,
     suggestions: List<String>,
@@ -388,8 +409,9 @@ internal fun autocompleteSuggestions(
 private fun currentTagToken(value: String): String =
     value.substringAfterLast(',').trim()
 
-private fun String.normalizedTagForColor(): String =
-    trim().removePrefix("#").lowercase()
+/** The last tag typed, also after the comma that follows it. */
+internal fun tagForColor(value: String): String =
+    value.split(',').map { it.trim().removePrefix("#").lowercase() }.lastOrNull(String::isNotEmpty).orEmpty()
 
 internal fun replaceCurrentTagTokenForAutocomplete(value: String, suggestion: String): String {
     val separatorIndex = value.lastIndexOf(',')

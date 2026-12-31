@@ -5,6 +5,20 @@ import kotlin.test.assertEquals
 
 class AutocompleteTextFieldTest {
     @Test
+    fun theColorsThatCanBeChosenComeFirst() {
+        assertEquals(listOf("#c", "#d", "", "#a", "#b"), tagColorChoices(listOf("#a", "#b", "#c", "#d"), setOf("#a", "#b")))
+        assertEquals(listOf("", "#a"), tagColorChoices(listOf("#a"), setOf("#a")))
+    }
+
+    @Test
+    fun theLastTagIsColoredAlsoAfterItsComma() {
+        assertEquals("", tagForColor(" , "))
+        assertEquals("trip", tagForColor("#Trip"))
+        assertEquals("trip", tagForColor("food, Trip, "))
+        assertEquals("tr", tagForColor("food, Tr"))
+    }
+
+    @Test
     fun enterAcceptsOnlyAHighlightedSuggestion() {
         val suggestions = listOf("Seafood", "Food court")
 
