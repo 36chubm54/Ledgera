@@ -211,6 +211,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Android: the window with a new recovery key, "Join a group" and "Auto-payments are waiting" keep their buttons above the on-screen keyboard. On a phone the date of an auto-payment has a line of its own; next to the amount only its year was visible.
 - Tag color: the window opens on the colors that can be chosen. New tags take colors in palette order and a taken one cannot be pressed, so with 15 tags or more every color in sight did nothing, without a word. Taken colors now come last, faded and explained. The color button also works after the comma that follows a tag, and without a tag it no longer looks as if it could be pressed.
 - "Source code" in About no longer closes the app on a device without a browser.
 - A platform that leaves out a file, clipboard or settings action of the shared screens no longer compiles; such an action used to do nothing without a word.

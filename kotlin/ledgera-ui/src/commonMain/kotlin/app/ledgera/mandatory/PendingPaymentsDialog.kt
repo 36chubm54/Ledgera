@@ -38,6 +38,7 @@ import app.ledgera.model.WalletOption
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.Caption
 import app.ledgera.ui.DestructiveButton
 import app.ledgera.ui.FormErrors
@@ -45,6 +46,7 @@ import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletSelector
+import app.ledgera.ui.aboveKeyboard
 import app.ledgera.ui.dialogWidth
 import app.ledgera.validation.DateValidation
 
@@ -57,7 +59,8 @@ fun PendingPaymentsDialog(viewModel: PendingPaymentsViewModel, onShowRecord: (Lo
     AlertDialog(
         onDismissRequest = viewModel::close,
         // A click beside the dialog must not throw away what was typed.
-        properties = DialogProperties(dismissOnClickOutside = false),
+        modifier = Modifier.aboveKeyboard(),
+        properties = DialogProperties(dismissOnClickOutside = false).aboveKeyboard(),
         title = { LText("Auto-payments are waiting") },
         text = {
             Column(
@@ -67,7 +70,7 @@ fun PendingPaymentsDialog(viewModel: PendingPaymentsViewModel, onShowRecord: (Lo
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 Caption("Nothing is booked until you confirm it. Unchecked payments stay in this list.")
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = PendingListMaxHeight)) {
+                LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = PendingListMaxHeight)) {
                     items(state.rows, key = { it.key }) { row ->
                         Column {
                             PendingPaymentLine(row, state, viewModel, onShowRecord)
@@ -197,21 +200,33 @@ private fun PendingPaymentFields(
     state: PendingPaymentsUiState,
     viewModel: PendingPaymentsViewModel,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
+    val amount = @Composable { modifier: Modifier ->
         SingleLineField(
             value = row.amount,
             onValueChange = { viewModel.setAmount(row.key, it) },
             label = "Amount",
-            modifier = Modifier.weight(1f),
+            modifier = modifier,
         )
+    }
+    val date = @Composable { modifier: Modifier ->
         if (!row.isGroup) {
             LedgerDateField(
                 value = row.date,
                 onValueChange = { viewModel.setDate(row.key, it) },
                 label = "Date",
-                modifier = Modifier.weight(1f),
+                modifier = modifier,
                 allowFuture = false,
             )
+        }
+    }
+    if (LocalPhoneLayout.current) {
+        // Half a line of a phone, less the checkbox, shows only the year of a date.
+        amount(Modifier.fillMaxWidth())
+        date(Modifier.fillMaxWidth())
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
+            amount(Modifier.weight(1f))
+            date(Modifier.weight(1f))
         }
     }
     WalletSelector(state.wallets, row.walletId, { viewModel.setWallet(row.key, it.id) })

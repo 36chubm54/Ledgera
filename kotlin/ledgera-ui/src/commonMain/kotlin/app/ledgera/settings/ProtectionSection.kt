@@ -2,6 +2,7 @@
 
 package app.ledgera.settings
 
+import androidx.compose.ui.window.DialogProperties
 import app.ledgera.ui.LedgerTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.SectionCard
+import app.ledgera.ui.aboveKeyboard
 import app.ledgera.ui.dialogWidth
 
 /** Settings card for the encryption of the ledger file. */
@@ -235,6 +237,8 @@ private fun NewKeyDialog(
     AlertDialog(
         // Closing by a click outside would lose a key that is never shown again.
         onDismissRequest = {},
+        modifier = Modifier.aboveKeyboard(),
+        properties = DialogProperties().aboveKeyboard(),
         title = { LText("Your recovery key") },
         text = {
             Column(

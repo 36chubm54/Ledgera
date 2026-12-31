@@ -29,7 +29,7 @@ internal actual fun DialogProperties.aboveKeyboard(): DialogProperties = fullScr
 
 @Composable
 internal actual fun Modifier.aboveKeyboard(): Modifier =
-    fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing).padding(vertical = LedgeraSpacing.sm).wrapContentHeight()
+    fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = LedgeraSpacing.lg, vertical = LedgeraSpacing.sm).wrapContentHeight()
 
 internal actual fun chosenFileLabel(path: String): String = path.substringAfterLast('/')
 

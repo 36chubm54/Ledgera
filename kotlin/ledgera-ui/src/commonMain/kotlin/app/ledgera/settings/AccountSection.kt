@@ -66,6 +66,7 @@ import app.ledgera.ui.LedgeraCard
 import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.RecoveryKeyField
 import app.ledgera.ui.SectionCard
+import app.ledgera.ui.aboveKeyboard
 import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.formProperties
 import app.ledgera.validation.DateValidation
@@ -800,7 +801,8 @@ internal fun CloudJoinDialog(busy: Boolean, error: String?, onJoin: (String) -> 
     val submit = { if (!busy && isWholePairingCode(code)) onJoin(code) }
     AlertDialog(
         onDismissRequest = dismiss,
-        properties = formProperties(code),
+        modifier = Modifier.aboveKeyboard(),
+        properties = formProperties(code).aboveKeyboard(),
         title = { LText("Join a group") },
         text = {
             Column(
