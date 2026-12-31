@@ -53,7 +53,8 @@ schema and the frozen Tkinter app sees no change.
 - Full JSON backups leave the sync columns out, so the backup format is
   unchanged. Restoring a backup on a synced ledger replaces data on every
   device (all rows are re-created with new identities); the restore
-  dialog warns about it when the ledger has paired devices.
+  dialog warns about it when the ledger has paired devices or a group in the
+  cloud.
 
 ## Protocol
 

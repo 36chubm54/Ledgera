@@ -230,6 +230,7 @@ This project adheres to Semantic Versioning.
 - "Source code" in About no longer closes the app on a device without a browser.
 - A platform that leaves out a file, clipboard or settings action of the shared screens no longer compiles; such an action used to do nothing without a word.
 - Android: "Copy" and "Save to file" of a recovery key work; they did nothing. When either fails, the window of the key says so.
+- Restoring a backup warns that the other devices get it too when they are met only through the cloud. The warning counted only devices paired on the local network.
 - A backup of a ledger with two budgets for the same category and overlapping dates restores again. Such budgets come from two synced devices that each made one before they met, and the copy was refused as damaged.
 - Kotlin clients: a budget takes a category of the program by the name the journal shows ("Обязательные"): typed so, it used to count nothing. Budgets show such categories translated too.
 - Sync: the Synchronization page looks for devices again by itself when the search could not start, during an import for one, and the error goes once it works. "Retry" after a broken first load no longer says that the connection broke while the ledger is on its way.

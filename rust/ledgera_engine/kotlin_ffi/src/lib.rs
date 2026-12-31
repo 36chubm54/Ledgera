@@ -346,8 +346,8 @@ pub struct FullBackupResultDto {
     pub goal_rows: i64,
     pub currency_rate_rows: i64,
     pub checksum: String,
-    /// Paired sync devices of this ledger (preview only): a restore replaces
-    /// their data too.
+    /// Devices this ledger syncs with, at least (preview only): a restore
+    /// replaces their data too.
     pub synced_devices: i64,
 }
 

@@ -482,15 +482,29 @@ pub fn local_device_id(conn: &Connection) -> StorageResult<Option<String>> {
     .map_err(sqlite_err)
 }
 
-/// How many other devices this ledger is paired with for sync (0 when sync
-/// was never enabled). A full restore replaces the data on all of them.
+/// How many other devices this ledger syncs with, at least (0 when sync was
+/// never enabled). A full restore replaces the data on all of them. Devices
+/// met only through the cloud are not in `sync_peers`: a group that uses the
+/// cloud counts as one device more than none.
 pub fn paired_device_count(db_path: &str) -> StorageResult<i64> {
     let conn = crate::open_sqlite_connection(db_path)?;
     if !table_exists(&conn, "sync_peers")? {
         return Ok(0);
     }
-    conn.query_row("SELECT COUNT(*) FROM sync_peers", [], |row| row.get(0))
-        .map_err(sqlite_err)
+    let paired: i64 = conn
+        .query_row("SELECT COUNT(*) FROM sync_peers", [], |row| row.get(0))
+        .map_err(sqlite_err)?;
+    // The key of the group, and the one the relay heard this device use: both
+    // go when the device leaves the group (`group::leave_stored`).
+    let through_cloud: bool = conn
+        .query_row(
+            "SELECT COUNT(*) = 2 FROM sync_state
+             WHERE key IN ('group_current_key', 'relay_key_fp') AND value <> ''",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(sqlite_err)?;
+    Ok(paired.max(i64::from(through_cloud)))
 }
 
 /// Previous capture flag, returned by [`pause_capture_in_tx`].

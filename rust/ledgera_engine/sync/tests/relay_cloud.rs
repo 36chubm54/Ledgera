@@ -673,6 +673,32 @@ fn a_device_with_a_group_of_its_own_joins_another_by_code() {
     }
 }
 
+/// The devices met only through the cloud are in no list of paired devices,
+/// and a restore replaces their data as well.
+#[test]
+fn a_restore_preview_can_tell_the_ledger_syncs_through_the_cloud() {
+    use ledgera_engine_storage::sync_metadata::paired_device_count;
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("restore-count");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    // Signed in, but in no group yet: nobody else has this ledger.
+    assert_eq!(paired_device_count(&path_b).unwrap(), 0);
+
+    let pairing = cloud_a.open_pairing().unwrap();
+    cloud_b.join(&pairing.code, false).unwrap();
+    for path in [&path_a, &path_b] {
+        wait_for("the group in the cloud", || {
+            paired_device_count(path).unwrap() == 1
+        });
+    }
+
+    b.leave_group().unwrap();
+    assert_eq!(paired_device_count(&path_b).unwrap(), 0);
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
 #[test]
 fn leaving_changes_nothing_for_those_who_stay() {
     let (relay, _, [a, b], [cloud_a, cloud_b]) = synced("leave");
