@@ -241,6 +241,14 @@ row except the system wallet and forgets the journal with change capture
 off, so no deletion reaches the group. Its base currency does not hold the
 join back: the emptied ledger takes the group's.
 
+A restore on one device deletes entries on all of them. Before a page deletes
+many operations here (50, or half of a small ledger; `keep_before_deletion`),
+the device makes `backups/ledgera-before-deletion-<unix s>.json`, by whichever
+way the page came. A page that ends among deletions counts the changes still to
+come as well, so the copy is made before the first of them. One copy serves all
+pages of ten minutes, the newest three are kept, and copies of other names are
+never removed. When the copy fails, the exchange goes on.
+
 The main wallet has one identity in every ledger, so merging would lose the
 starting balance of the joining device. When a ledger is merged into a group
 it was not in, its main wallet with a balance or operations is first set

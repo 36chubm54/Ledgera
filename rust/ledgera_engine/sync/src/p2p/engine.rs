@@ -153,6 +153,11 @@ impl Packed {
     }
 }
 
+/// Operations deleted at once by another device before a copy of the ledger is
+/// made: so many, or half of a small ledger, but never for a few.
+const MANY_DELETIONS: i64 = 50;
+const FEW_DELETIONS: i64 = 5;
+
 /// Versions by uuid: their stamps.
 pub(crate) type Versions = HashMap<String, String>;
 
@@ -163,6 +168,11 @@ pub(crate) struct Load {
 }
 
 impl Load {
+    /// The changes without their contents.
+    pub fn heads(&self) -> impl Iterator<Item = &Change> {
+        self.changes.iter().map(|(_, packed)| &packed.head)
+    }
+
     pub fn add(&mut self, changes: Vec<Change>) -> P2pResult<()> {
         for mut change in changes {
             check_version(&change)?;
@@ -1697,6 +1707,50 @@ impl SyncEngine {
     /// nothing. Rows come after those they refer to whatever the order they
     /// were sent in, so none has to wait for another. `written` hears how many
     /// are in after each.
+    /// Before `changes`, with `left` more to come, delete many operations here,
+    /// as after a restore on another device: a copy of the ledger next to it.
+    /// Without room for a copy the exchange goes on all the same.
+    pub(crate) fn keep_before_deletion<'a>(
+        &self,
+        changes: impl IntoIterator<Item = &'a Change>,
+        left: u64,
+    ) -> P2pResult<()> {
+        let mut deleted = 0;
+        let mut in_the_middle = false;
+        for change in changes {
+            // A placeholder deletes nothing.
+            in_the_middle = change.deleted && !change.hlc.ends_with(SKIP);
+            if in_the_middle && change.table == "records" {
+                deleted += self
+                    .conn
+                    .one(
+                        "SELECT COUNT(*) FROM records WHERE uuid = ?1",
+                        [&change.uuid],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    .map_err(sql_err)?;
+            }
+        }
+        // A page that ends among deletions may hold only the first of them.
+        if in_the_middle {
+            deleted += i64::try_from(left).unwrap_or(i64::MAX / 4);
+        }
+        if deleted < FEW_DELETIONS {
+            return Ok(());
+        }
+        let all: i64 = self
+            .conn
+            .one("SELECT COUNT(*) FROM records", [], |row| row.get(0))
+            .map_err(sql_err)?;
+        if all > 0 && (deleted >= MANY_DELETIONS || deleted * 2 >= all) {
+            let _ = ledgera_engine_storage::back_up_before_deletion(
+                &self.db_path,
+                hlc::wall_ms() / 1000,
+            );
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply_load(
         &self,
         load: &Load,

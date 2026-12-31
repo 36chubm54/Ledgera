@@ -139,6 +139,7 @@ pub(crate) fn accept(
     let received = if page.changes.is_empty() {
         TableCounts::new()
     } else {
+        engine.keep_before_deletion(&page.changes, page.left.unwrap_or(0))?;
         engine.apply(&page.changes)?.received_by_table
     };
     let through = page.next.max(place.through(engine)?);
@@ -158,6 +159,7 @@ pub(crate) fn accept_load(
     engine.ingest()?;
     let quiet = place.quiet(engine)?;
     let total = load.len() as u64;
+    engine.keep_before_deletion(load.heads(), 0)?;
     let received = engine
         .apply_load(load, &|done| shown(loading::written(done as u64, total)))?
         .received_by_table;

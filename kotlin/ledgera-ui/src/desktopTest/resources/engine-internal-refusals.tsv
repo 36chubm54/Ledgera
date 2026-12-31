@@ -65,6 +65,7 @@ ledger_encryption.rs	the new ledger is not the same as the old one
 ledger_encryption.rs	the path is not valid text
 ledger_encryption.rs	there is no key file
 protected_backup.rs	not valid text
+protected_backup.rs	creating the backups folder failed: {}
 protected_backup.rs	reading the backups failed: {}
 protected_backup.rs	the protected copy is not the same
 

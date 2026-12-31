@@ -1842,3 +1842,55 @@ fn a_backup_restored_in_the_app_reaches_the_others() {
     assert_eq!(categories(&path_a), ["early", "new"]);
     assert_eq!(categories(&path_b), categories(&path_a));
 }
+
+fn copies(path: &str) -> Vec<ledgera_engine_storage::AutomaticBackup> {
+    ledgera_engine_storage::automatic_backups(path).unwrap()
+}
+
+/// A restore on one device deletes nearly everything on the other: what was
+/// there is kept in a copy made before the first deletion.
+#[test]
+fn a_ledger_emptied_by_another_device_is_kept_in_a_copy() {
+    for (name, pushed) in [("pulled", false), ("pushed", true)] {
+        let (path_a, path_b) = (ledger(&format!("{name}-a")), ledger(&format!("{name}-b")));
+        let (a, b) = (service(&path_a, "A"), service(&path_b, "B"));
+        let code = a.open_pairing().unwrap().code;
+        b.join(&address(&a), &code).unwrap();
+        let exchange = || {
+            if pushed {
+                a.sync_with(b.device_id(), &address(&b)).unwrap();
+            } else {
+                b.sync_with(a.device_id(), &address(&a)).unwrap();
+            }
+        };
+        add_record(&path_a, "early");
+        let copy = format!("{path_a}.json");
+        ledgera_engine_storage::export_full_backup_json(&path_a, &copy).unwrap();
+        for entry in 0..700 {
+            add_record(&path_a, &format!("late {entry}"));
+        }
+        exchange();
+        for entry in 0..4 {
+            Connection::open(&path_a)
+                .unwrap()
+                .execute("DELETE FROM records WHERE category = ?1", [format!("late {entry}")])
+                .unwrap();
+        }
+        exchange();
+        assert_eq!(copies(&path_b), [], "a few deletions make no copy");
+        assert_eq!(categories(&path_b).len(), 697);
+
+        ledgera_engine_storage::import_full_backup_json(&path_a, &copy).unwrap();
+        exchange();
+        assert_eq!(categories(&path_b), ["early"]);
+        let kept = copies(&path_b);
+        assert_eq!(kept.len(), 1, "one for all pages");
+        assert_eq!(copies(&path_a), []);
+
+        // It holds all of them, and they reach the others when it is restored.
+        ledgera_engine_storage::import_full_backup_json(&path_b, &kept[0].path).unwrap();
+        b.sync_with(a.device_id(), &address(&a)).unwrap();
+        assert_eq!(categories(&path_a).len(), 697);
+        assert_eq!(categories(&path_b), categories(&path_a));
+    }
+}
