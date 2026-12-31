@@ -51,6 +51,8 @@ pub enum ErrorCode {
     NoDiscovery,
     PortBusy,
     Stopped,
+    /// The person stopped the first load of a ledger.
+    LoadCancelled,
     /// The person at the other device said no.
     AskDeclined,
     /// Nobody answered the request in time, or it was withdrawn.

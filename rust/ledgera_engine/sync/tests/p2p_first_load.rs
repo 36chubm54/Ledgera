@@ -5,6 +5,7 @@ use ledgera_engine_storage::initialize_database;
 use ledgera_engine_sync::p2p::ask::Want;
 use ledgera_engine_sync::p2p::crypto::{GroupKeys, b64d};
 use ledgera_engine_sync::p2p::transport::{self, PeerClient, PushAnswer, PushPage};
+use ledgera_engine_sync::ErrorCode;
 use ledgera_engine_sync::p2p::{AskProgress, P2pConfig, P2pService, SyncEngine};
 use rusqlite::Connection;
 use std::io::{Read, Write};
@@ -249,4 +250,150 @@ fn a_ledger_pushed_in_part_waits_for_the_rest() {
         .collect();
     assert_eq!(client.push(&page).unwrap(), accepted);
     assert!(count(&old, "tags") > 100);
+}
+
+fn texts(path: &str, sql: &str) -> Vec<String> {
+    let conn = Connection::open(path).unwrap();
+    let mut rows = conn.prepare(sql).unwrap();
+    rows.query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Everything a device knows of itself and its group.
+fn whole(path: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    for (table, key) in [
+        ("tags", "uuid || name || updated_at"),
+        ("records", "uuid || category || updated_at"),
+        ("wallets", "uuid || name || updated_at"),
+        ("sync_entities", "uuid || hlc || lseq"),
+        ("sync_peers", "device_id || cursor || cert"),
+        ("sync_state", "key || '=' || value"),
+        ("schema_meta", "key || '=' || value"),
+    ] {
+        all.push(table.to_owned());
+        all.extend(texts(path, &format!("SELECT {key} FROM {table} ORDER BY 1")));
+    }
+    all
+}
+
+/// Presses "Cancel" as soon as `at` percent is on the screen.
+fn stopped_at<T: Send>(service: &P2pService, at: u8, work: impl FnOnce() -> T + Send) -> T {
+    thread::scope(|scope| {
+        let running = scope.spawn(work);
+        while service.loading().flatten().is_none_or(|percent| percent < at) {
+            assert!(!running.is_finished(), "over before {at} %");
+            thread::sleep(Duration::from_micros(200));
+        }
+        service.cancel_load();
+        running.join().unwrap()
+    })
+}
+
+#[test]
+fn a_stopped_replacement_gives_the_old_ledger_back() {
+    for at in [1, 60] {
+        let (mine, theirs) = (
+            ledger(&format!("stop-a{at}")),
+            full_ledger(&format!("stop-b{at}")),
+        );
+        Connection::open(&mine)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO tags (name, color) VALUES ('mine', '#112233');
+                 INSERT INTO records (type, date, wallet_id, amount_original, currency,
+                     rate_at_operation, amount_base, category)
+                 VALUES ('income', '2026-12-01', 1, 10, 'KZT', 1, 10, 'Mine');",
+            )
+            .unwrap();
+        let (phone, laptop) = (service(&mine, "Phone"), service(&theirs, "Laptop"));
+        // In a group of its own before.
+        let key = phone.open_pairing().unwrap().group_key;
+        phone.close_pairing();
+        let before = whole(&mine);
+        let address = format!("127.0.0.1:{}", laptop.port());
+        let code = laptop.open_pairing().unwrap().code;
+
+        let error = stopped_at(&phone, at, || phone.join_replacing(&address, &code)).unwrap_err();
+        assert_eq!(error.code, ErrorCode::LoadCancelled);
+        assert_eq!(whole(&mine), before);
+        assert_eq!(phone.group_key(), Some(key));
+        assert_eq!(phone.loading(), None);
+        assert_eq!(phone.status().last_error, None);
+        assert!(!std::path::Path::new(&format!("{mine}.before-join")).exists());
+
+        // The next try is not stopped by the old press.
+        let code = laptop.open_pairing().unwrap().code;
+        let joined = phone.join_replacing(&address, &code).unwrap();
+        assert!(!joined.unfinished);
+        assert_eq!(count(&mine, "tags"), TAGS);
+    }
+}
+
+#[test]
+fn a_stop_leaves_an_empty_device_in_no_group() {
+    let (mine, theirs) = (ledger("stop-empty-a"), full_ledger("stop-empty-b"));
+    let (phone, laptop) = (service(&mine, "Phone"), service(&theirs, "Laptop"));
+    let address = format!("127.0.0.1:{}", laptop.port());
+    allowed(&phone, &laptop, &address, Want::Take);
+    let error = stopped_at(&phone, 1, || phone.ask_finish()).unwrap_err();
+    assert_eq!(error.code, ErrorCode::LoadCancelled);
+    assert_eq!(phone.group_key(), None);
+    assert_eq!(count(&mine, "tags"), 0);
+    assert_eq!(count(&mine, "sync_peers"), 0);
+    allowed(&phone, &laptop, &address, Want::Take);
+    assert!(!phone.ask_finish().unwrap().unfinished);
+    assert_eq!(count(&mine, "tags"), TAGS);
+}
+
+#[test]
+fn an_entry_made_during_the_load_survives_a_stop() {
+    let (mine, theirs) = (ledger("stop-edit-a"), full_ledger("stop-edit-b"));
+    let (phone, laptop) = (service(&mine, "Phone"), service(&theirs, "Laptop"));
+    let address = format!("127.0.0.1:{}", laptop.port());
+    let code = laptop.open_pairing().unwrap().code;
+    let joined = thread::scope(|scope| {
+        let running = scope.spawn(|| phone.join(&address, &code));
+        while phone.loading().is_none() {
+            thread::sleep(Duration::from_micros(200));
+        }
+        Connection::open(&mine)
+            .unwrap()
+            .execute("INSERT INTO tags (name, color) VALUES ('typed', '#112233')", [])
+            .unwrap();
+        phone.cancel_load();
+        running.join().unwrap()
+    })
+    .unwrap();
+    assert!(joined.unfinished);
+    assert_eq!(texts(&mine, "SELECT name FROM tags"), ["typed"]);
+    let peer = phone.sync_peer(&joined.peer_device_id).unwrap();
+    assert_eq!(peer.error, None);
+    assert_eq!(count(&mine, "tags"), TAGS + 1);
+}
+
+/// A commit waits for the disk several times, and there are many pages.
+#[test]
+fn serving_a_page_of_a_long_feed_writes_nothing() {
+    let theirs = full_ledger("still-b");
+    let laptop = service(&theirs, "Laptop");
+    let mine = ledger("still-a");
+    let phone = service(&mine, "Phone");
+    let address = format!("127.0.0.1:{}", laptop.port());
+    allowed(&phone, &laptop, &address, Want::Take);
+    let joined = phone.ask_finish().unwrap();
+    let keys = GroupKeys::from_group_key(&b64d(&joined.group_key).unwrap()).unwrap();
+    let engine = SyncEngine::open(&mine).unwrap();
+    let client = PeerClient::new(&address, engine.device_id(), Some(keys));
+    let watch = Connection::open(&theirs).unwrap();
+    let version = || -> i64 {
+        watch
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .unwrap()
+    };
+    let before = version();
+    assert!(client.changes(1, 100).unwrap().has_more);
+    assert_eq!(version(), before);
 }

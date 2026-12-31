@@ -338,6 +338,7 @@ pub struct BudgetResultDto {
 pub struct FullBackupResultDto {
     pub path: String,
     pub imported_rows: i64,
+    pub record_rows: i64,
     pub budget_rows: i64,
     pub distribution_rows: i64,
     pub asset_rows: i64,
@@ -4134,6 +4135,7 @@ fn full_backup_result_to_dto(row: ledgera_engine_storage::FullBackupResult) -> F
     FullBackupResultDto {
         path: row.path,
         imported_rows: row.imported_rows,
+        record_rows: row.record_rows,
         budget_rows: row.budget_rows,
         distribution_rows: row.distribution_rows,
         asset_rows: row.asset_rows,

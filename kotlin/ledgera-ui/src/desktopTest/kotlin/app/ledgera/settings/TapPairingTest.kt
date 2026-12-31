@@ -181,6 +181,52 @@ class TapPairingTest {
         assertEquals(TapPairingState(), vm.pairing.value)
     }
 
+    /** The load of a ledger taken by one tap, stopped at 40 %. */
+    private fun stoppedLoad(): SyncViewModel = runBlocking {
+        engine.finishGate = CompletableDeferred()
+        engine.loading = SyncLoading(40)
+        val vm = searching()
+        vm.connect(laptop)
+        engine.progress = SyncAskProgress.Allowed
+        val following = launch(Dispatchers.Default) { vm.followAsks() }
+        withTimeout(5_000) { vm.pairing.first { (it.outgoing as? OutgoingAsk.Transferring)?.percent == 40 } }
+        withTimeout(5_000) { vm.state.first { it.inGroup } }
+        vm.cancelLoad()
+        withTimeout(5_000) { following.join() }
+        vm
+    }
+
+    @Test
+    fun aCancelledLoadLeavesTheDeviceInNoGroup() {
+        val vm = stoppedLoad()
+        assertNull(vm.pairing.value.outgoing)
+        assertEquals(LOAD_CANCELLED_NOTICE, vm.state.value.notice)
+        assertNull(vm.state.value.error)
+        assertNull(vm.state.value.unfinished)
+        assertFalse(vm.state.value.inGroup)
+        assertNull(store.loadGroupKey())
+    }
+
+    @Test
+    fun aCancelledLoadPutsTheKeyOfTheOldGroupBack() {
+        engine.oldKey = "old-key"
+        val vm = stoppedLoad()
+        assertTrue(vm.state.value.inGroup)
+        assertEquals("old-key", store.loadGroupKey())
+    }
+
+    @Test
+    fun aLoadThatCouldNotBeTakenBackIsCalledCancelledNotBroken() {
+        engine.takesBack = false
+        engine.unfinished = true
+        val vm = stoppedLoad()
+        assertEquals(UnfinishedLoad("d2", "Laptop", stopped = true), vm.state.value.unfinished)
+        engine.retried = SyncErrorCode.LOAD_CANCELLED
+        vm.retryLoad()
+        assertNull(vm.state.value.error)
+        assertEquals(true, vm.state.value.unfinished?.stopped)
+    }
+
     @Test
     fun aLineThatBrokeIsNotCalledALedgerThatArrived() {
         engine.unfinished = true
@@ -426,10 +472,19 @@ private class AskEngine : LocalSyncEngine {
     override suspend fun finishAsking(): SyncJoinResult {
         finished++
         finishGate?.await()
+        if (loadCancelled && takesBack) throw SyncException(SyncErrorCode.LOAD_CANCELLED)
         return SyncJoinResult("group-key", "d2", "Laptop", 0, unfinished = unfinished)
     }
     override suspend fun syncLoading() = loading
-    override suspend fun syncGroupKey() = "group-key"
+    /** The group before the load; the one entered for it, as long as it lasts. */
+    var oldKey: String? = null
+    var takesBack = true
+    @Volatile var loadCancelled = false
+    override suspend fun syncGroupKey() = if (loadCancelled) oldKey else "group-key"
+    override suspend fun cancelSyncLoad() {
+        loadCancelled = true
+        finishGate?.complete(Unit)
+    }
     override suspend fun syncPeers() = listOf(SyncPeer("d2", "Laptop", "10.0.0.2:53319", lastSyncAt, online = true))
     override suspend fun syncWithPeer(deviceId: String) = SyncPeerResult(deviceId, "Laptop", 0, retried)
     override suspend fun cancelAsking() { cancelled++ }

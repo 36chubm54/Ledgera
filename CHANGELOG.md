@@ -135,6 +135,7 @@ This project adheres to Semantic Versioning.
 - Kotlin Desktop: links between operations, debts and mandatory templates. "Debt-linked" under an operation opens its debt, and "Show operation" in the debt's history opens the payment in the journal; a write-off has no operation and no link. "From a template" under a mandatory payment opens the template, and "Show payments" on a template lists its payments with their total. The link is known only for payments confirmed from the list of auto-payments or added with "Add to records"; earlier payments are linked once, on opening, when only one template can have made them, so some may be missing there, and the list says so. Tab reaches the links, Enter opens them, Back returns. UniFFI: `RecordFilterDto.template_decision_id`, `OperationsSnapshotDto.filter_template_name`, `RecordDto.key`, `.debt_key`, `.template_key`, `DebtDto.key`, `DebtPaymentDto.record_key`, `MandatoryTemplateDto.key`, `.payments_filter`.
 - Kotlin Desktop: Back and Forward return to the same place in the list of Operations, Debts, Budget and Mandatory. The operation whose link you followed flashes softly, and in the other three tabs the marked row is marked again, also after other operations were deleted and in a ledger that never synced. A row that is gone is not replaced by its neighbour. Going back to the whole journal shows it at once, without reading the ledger again. UniFFI: `current_row_key`, `KeyedRowDto`.
 - Kotlin Desktop: a new debt, loan, asset, goal or mandatory template is brought into view and flashes once, as a new operation does in the journal. An asset hidden by the category picked in the chart is not shown: the category stays and the message says so.
+- Sync: "Cancel" while the ledger of another device is being loaded. The entries, the group and the paired devices are then what they were, also after "Replace".
 
 ### Changed
 
@@ -416,6 +417,8 @@ This project adheres to Semantic Versioning.
 - Fixed Rust-backed Kotlin Debts payment/write-off/close actions so remaining-balance validation and linked cashflow writes happen inside one storage transaction, with raw debt payment writes rejecting overpayments as well.
 - Fixed Rust-backed Kotlin Operations deletion so debt-linked cashflow rows can be deleted from selective and delete-all Operations flows; matching debt payment history rows are removed synchronously and debt remaining/status is restored, while debt-linked rows without payment history are deleted as operation rows only.
 - Fixed Rust-backed Kotlin Operations and Debts write/delete paths so `records.id` and `debts.id` are normalized after gaps, with record tags, debt payment links, and debt-linked operation rows remapped in the same transaction.
+- Sync: loading a whole ledger no longer waits for the disk of both devices on every page. With a slow disk, replacing a ledger of 14 000 operations takes half the time.
+- Restoring and saving a backup name the number of operations. They called the rows of all tables "rows", many times more than there are entries.
 
 ### Docs
 

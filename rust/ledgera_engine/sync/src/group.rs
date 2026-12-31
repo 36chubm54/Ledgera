@@ -454,6 +454,19 @@ impl Group {
         Ok(())
     }
 
+    /// The ledger is again what it was before [`Group::enter`]: so is the
+    /// membership, with the `key` of that time.
+    pub fn go_back(&self, _held: &Held<'_>, key: Option<Vec<u8>>) -> P2pResult<()> {
+        let engine = SyncEngine::attach(&self.db_path)?;
+        self.set_ledger(&ledger_number(engine.connection())?);
+        self.left_out.store(
+            get(&engine, LEFT_OUT_KEY)?.as_deref() == Some("1"),
+            Ordering::SeqCst,
+        );
+        *self.lock_key() = key;
+        Ok(())
+    }
+
     pub fn set_left_out(
         &self,
         engine: &SyncEngine,

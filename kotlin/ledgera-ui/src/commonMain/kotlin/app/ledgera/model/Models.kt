@@ -462,6 +462,7 @@ data class WalletDeleteResult(
 
 data class FullBackupResult(
     val path: String,
+    /** Rows of all tables, most of which the person has never seen. */
     val importedRows: Long,
     val budgetRows: Long,
     val distributionRows: Long = 0,
@@ -472,6 +473,7 @@ data class FullBackupResult(
     val checksum: String,
     /** Paired sync devices of this ledger (preview only): restoring replaces their data too. */
     val syncedDevices: Long = 0,
+    val recordRows: Long = 0,
 )
 
 data class DistributionSubitem(

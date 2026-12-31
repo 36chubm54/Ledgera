@@ -473,6 +473,11 @@ interface LocalSyncEngine {
     suspend fun takeGivenGroup(): SyncJoinResult? = null
     /** How far the first load of a whole ledger is, also while [finishAsking] or [joinSyncGroup] runs; null = none. */
     suspend fun syncLoading(): SyncLoading? = null
+    /**
+     * Stops the first load the person began here. The call that waits for it fails with
+     * [SyncErrorCode.LOAD_CANCELLED], and one that entered a group for it has left that again.
+     */
+    suspend fun cancelSyncLoad() = Unit
     /** The key of the group this device is in: known before the first load ends. */
     suspend fun syncGroupKey(): String? = null
     suspend fun syncPeers(): List<SyncPeer> = emptyList()

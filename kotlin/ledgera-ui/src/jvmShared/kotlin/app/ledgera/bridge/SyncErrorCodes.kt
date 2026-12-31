@@ -27,6 +27,7 @@ internal fun NativeSyncErrorCode.toModel(): SyncErrorCode = when (this) {
     NativeSyncErrorCode.NO_DISCOVERY -> SyncErrorCode.NO_DISCOVERY
     NativeSyncErrorCode.PORT_BUSY -> SyncErrorCode.PORT_BUSY
     NativeSyncErrorCode.STOPPED -> SyncErrorCode.STOPPED
+    NativeSyncErrorCode.LOAD_CANCELLED -> SyncErrorCode.LOAD_CANCELLED
     NativeSyncErrorCode.RESTORE_DELETED -> SyncErrorCode.RESTORE_DELETED
     NativeSyncErrorCode.RESTORE_EXPIRED -> SyncErrorCode.RESTORE_EXPIRED
     NativeSyncErrorCode.SIGNED_OUT -> SyncErrorCode.SIGNED_OUT

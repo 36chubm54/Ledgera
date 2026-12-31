@@ -724,10 +724,8 @@ impl<P: Permit> Delivery for PeerFeed<'_, P> {
         true
     }
 
-    fn loaded(&self, percent: Option<u8>) {
-        if let Some(track) = self.track {
-            track.show(percent);
-        }
+    fn loaded(&self, percent: Option<u8>) -> P2pResult<()> {
+        self.track.map_or(Ok(()), |track| track.show(percent))
     }
 
     fn taken(&mut self, _since: i64, page: &Page) -> P2pResult<()> {
@@ -900,7 +898,7 @@ pub(crate) fn push_counted(
                 }
                 cursor = accepted;
                 if let Some(track) = track.filter(|_| whole) {
-                    track.show(loading::sent(delivered, left));
+                    track.show(loading::sent(delivered, left))?;
                 }
             }
             PushAnswer::Gap { cursor: from } => {

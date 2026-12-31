@@ -528,10 +528,10 @@ impl P2pService {
             group_key: crypto::b64e(&key),
             peer_device_id: asking.other.device_id.clone(),
             peer_name: asking.other.name.clone(),
+            unfinished: received.is_err(),
             received: received.unwrap_or(0),
             peer_fingerprint: tls::short_fingerprint(&cert),
             backup: None,
-            unfinished: received.is_none(),
         })
     }
 

@@ -67,9 +67,9 @@ Available providers: {providers}	Қолжетімді провайдерлер: 
 Average monthly expenses	Айлық орташа шығыс
 Average monthly income	Айлық орташа кіріс
 Back to the previous tab	Алдыңғы қойындыға оралу
-Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме экспортталды: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
+Backup exported: {rows} operations, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме экспортталды: операциялар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
 Backup file is required	Сақтық көшірме файлын таңдаңыз
-Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме қалпына келтірілді: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
+Backup restored: {rows} operations, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме қалпына келтірілді: операциялар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
 Balance	Қалдық
 Balance: {amount}	Қалдық: {amount}
 Balance after: {amount}	Қалады: {amount}
@@ -535,7 +535,7 @@ Retries (0-3)	Қайталау саны (0–3)
 Review current values, status, and snapshot details for tracked assets	Бақыланатын активтердің ағымдағы мәндерін, күйін және сурет мәліметтерін қараңыз
 Rows skipped: {count}	Өткізілген жолдар: {count}
 Rows to import: {count}	Импортталатын жолдар: {count}
-Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Жазбалар: {rows} · Активтер: {assets} · Күйлер: {snapshots} · Мақсаттар: {goals} · Бөлу: {distribution} · Бағамдар: {rates}
+Operations: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Операциялар: {rows} · Активтер: {assets} · Күйлер: {snapshots} · Мақсаттар: {goals} · Бөлу: {distribution} · Бағамдар: {rates}
 Check the open ledger for mistakes. Nothing in it is changed.	Ашық базаны қателерге тексеру. Деректер өзгермейді.
 Run audit	Аудитті іске қосу
 Running...	Орындалуда...
@@ -1610,3 +1610,6 @@ Budget limit is required	Шекті көрсетіңіз
 Start date is required	Басталу күнін енгізіңіз
 End date is required	Аяқталу күнін енгізіңіз
 No assets yet. Add a deposit, a home or a car to count it in your net worth.	Әзірге активтер жоқ. Таза капиталда ескеру үшін салым, баспана немесе көлік қосыңыз.
+Loading was cancelled. This device is as it was before.	Жүктеу тоқтатылды. Бұл құрылғыда бәрі бұрынғыдай қалды.
+The ledger of {name} has not arrived: its loading was cancelled.	{name} құрылғысындағы есеп келмеді: жүктеу тоқтатылды.
+Cancelling…	Тоқтатылуда…

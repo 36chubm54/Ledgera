@@ -57,7 +57,10 @@ fn backup_section_count(object: &Map<String, JsonValue>, table: &str) -> i64 {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FullBackupResult {
     pub path: String,
+    /// Rows of all tables.
     pub imported_rows: i64,
+    /// Operations.
+    pub record_rows: i64,
     pub budget_rows: i64,
     pub distribution_rows: i64,
     pub asset_rows: i64,
@@ -219,8 +222,13 @@ fn payload_checksum(payload: &JsonValue) -> StorageResult<String> {
         .cloned()
         .ok_or_else(|| "Backup root must be a JSON object".to_owned())?;
     object.remove("checksum");
-    let canonical = serde_json::to_vec(&JsonValue::Object(object))
-        .map_err(|error| format!("Cannot canonicalize backup: {error}"))?;
+    checksum_of(&object)
+}
+
+/// `object` without its checksum.
+fn checksum_of(object: &Map<String, JsonValue>) -> StorageResult<String> {
+    let canonical =
+        serde_json::to_vec(object).map_err(|error| format!("Cannot canonicalize backup: {error}"))?;
     let digest = Sha256::digest(canonical);
     Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
 }
@@ -920,13 +928,13 @@ pub(crate) fn export_backup(
         }
         object.insert((*table).to_owned(), JsonValue::Array(rows));
     }
-    let checksum = payload_checksum(&JsonValue::Object(object.clone()))?;
+    let checksum = checksum_of(&object)?;
     object.insert(
         "checksum".to_owned(),
         JsonValue::String(format!("sha256:{checksum}")),
     );
     let temp_path = export_temp_path(path)?;
-    let bytes = serde_json::to_vec_pretty(&JsonValue::Object(object.clone()))
+    let bytes = serde_json::to_vec_pretty(&object)
         .map_err(unsaved_file)
         .and_then(seal)?;
     if let Err(error) = fs::write(&temp_path, bytes) {
@@ -949,6 +957,7 @@ pub(crate) fn export_backup(
     Ok(FullBackupResult {
         path: path.to_owned(),
         imported_rows: total,
+        record_rows: backup_section_count(&object, "records"),
         budget_rows: budgets,
         distribution_rows,
         asset_rows: backup_section_count(&object, "assets"),
@@ -1131,6 +1140,7 @@ pub(crate) fn preview_content(
     Ok(FullBackupResult {
         path: path.to_owned(),
         imported_rows,
+        record_rows: backup_section_count(object, "records"),
         budget_rows: budgets.len() as i64,
         distribution_rows,
         asset_rows: backup_section_count(object, "assets"),
@@ -1299,6 +1309,7 @@ pub(crate) fn import_content(
     Ok(FullBackupResult {
         path: path.to_owned(),
         imported_rows,
+        record_rows: backup_section_count(object, "records"),
         budget_rows: budgets.len() as i64,
         distribution_rows,
         asset_rows: backup_section_count(object, "assets"),

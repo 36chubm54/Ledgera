@@ -497,6 +497,12 @@ impl LedgeraEngine {
         })
     }
 
+    /// Stops the first load the person began on this device. The call that
+    /// waits for it ends with `LoadCancelled`.
+    pub fn sync_cancel_load(&self) {
+        p2p::cancel_load();
+    }
+
     pub fn sync_ask_cancel(&self) -> Result<(), SyncFailure> {
         p2p::ask_cancel().map_err(SyncFailure::from)
     }
@@ -680,6 +686,7 @@ pub enum SyncErrorCode {
     NoDiscovery,
     PortBusy,
     Stopped,
+    LoadCancelled,
     RestoreDeleted,
     RestoreExpired,
     SignedOut,

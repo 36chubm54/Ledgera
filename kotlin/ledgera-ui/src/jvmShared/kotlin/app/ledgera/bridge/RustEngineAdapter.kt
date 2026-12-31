@@ -598,6 +598,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     override suspend fun syncLoading(): SyncLoading? = withContext(Dispatchers.IO) {
         engine.syncLoading()?.let { SyncLoading(it.percent?.toInt()) }
     }
+    override suspend fun cancelSyncLoad() = withContext(Dispatchers.IO) { engine.syncCancelLoad() }
     override suspend fun syncGroupKey(): String? = withContext(Dispatchers.IO) { engine.syncGroupKey() }
     override suspend fun syncPeers(): List<SyncPeer> = onEngine {
         engine.syncPeers().map {
@@ -1755,7 +1756,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         MandatoryExportResult(exportedRows = exportedRows, path = path)
 
     private fun FullBackupResultDto.toModel(): FullBackupResult =
-        FullBackupResult(path = path, importedRows = importedRows, budgetRows = budgetRows, distributionRows = distributionRows, assetRows = assetRows, assetSnapshotRows = assetSnapshotRows, goalRows = goalRows, currencyRateRows = currencyRateRows, checksum = checksum, syncedDevices = syncedDevices)
+        FullBackupResult(path = path, importedRows = importedRows, budgetRows = budgetRows, distributionRows = distributionRows, assetRows = assetRows, assetSnapshotRows = assetSnapshotRows, goalRows = goalRows, currencyRateRows = currencyRateRows, checksum = checksum, syncedDevices = syncedDevices, recordRows = recordRows)
 
     private fun toDistributionSubitem(value: app.ledgera.engine.DistributionSubitemDto) = DistributionSubitem(value.id, value.itemId, value.name, value.sortOrder, value.pct, value.pctMinor, value.isActive, value.amountBase.toMoney())
     private fun toDistributionItem(value: app.ledgera.engine.DistributionItemDto) = DistributionItem(value.id, value.name, value.groupName, value.sortOrder, value.pct, value.pctMinor, value.isActive, value.amountBase.toMoney(), value.subitems.map(::toDistributionSubitem))

@@ -27,6 +27,8 @@ enum class SyncErrorCode {
     NO_DISCOVERY,
     PORT_BUSY,
     STOPPED,
+    /** [app.ledgera.bridge.LocalSyncEngine.cancelSyncLoad] was heard. */
+    LOAD_CANCELLED,
     RESTORE_DELETED,
     RESTORE_EXPIRED,
     /** Pairing by one tap: the person on the other device said no, or said so before. */

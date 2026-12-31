@@ -707,6 +707,15 @@ impl SyncEngine {
             .map_err(sql_err)
     }
 
+    /// Where the edits made on this device end. What an exchange or a join
+    /// writes does not count.
+    pub(crate) fn last_edit(&self) -> Option<i64> {
+        self.conn
+            .one("SELECT MAX(seq) FROM sync_outbox", [], |row| row.get(0))
+            .ok()
+            .flatten()
+    }
+
     pub fn last_lseq(&self) -> P2pResult<i64> {
         self.state_int("lseq")
     }
@@ -830,6 +839,11 @@ impl SyncEngine {
 
     /// Move local edits (`sync_outbox`) into the journal. Returns how many.
     pub fn ingest(&self) -> P2pResult<usize> {
+        // Runs before every page of an exchange, and a commit waits for the
+        // disk several times: a slow one makes a long feed wait for minutes.
+        if self.journal_is_complete()? {
+            return Ok(0);
+        }
         self.in_tx(|this| {
             this.canonicalize_new_rows()?;
             let mut count = 0;
@@ -1198,6 +1212,28 @@ impl SyncEngine {
         } else {
             None
         })
+    }
+
+    /// Whether [`SyncEngine::ingest`] has nothing to write down.
+    fn journal_is_complete(&self) -> P2pResult<bool> {
+        let exists = |sql: &str| {
+            self.conn
+                .one(&format!("SELECT EXISTS({sql})"), [], |row| {
+                    row.get::<_, bool>(0)
+                })
+                .map_err(sql_err)
+        };
+        if exists("SELECT 1 FROM sync_outbox WHERE synced_at IS NULL")? {
+            return Ok(false);
+        }
+        for spec in TABLES {
+            if let Some(filter) = self.unknown_rows_filter(spec)?
+                && exists(&format!("SELECT 1 FROM {}{filter}", spec.name))?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Give rows with a natural key their deterministic uuid before peers see them.
@@ -1572,7 +1608,7 @@ impl SyncEngine {
     pub(crate) fn apply_load(
         &self,
         load: &Load,
-        written: &dyn Fn(usize),
+        written: &dyn Fn(usize) -> P2pResult<()>,
     ) -> P2pResult<ApplyReport> {
         let mut ordered: Vec<&(usize, Packed)> = load.changes.iter().collect();
         ordered.sort_by_key(|(order, _)| *order);
@@ -1586,7 +1622,7 @@ impl SyncEngine {
         let done = self.apply_ordered(
             &tables,
             ordered.iter().enumerate().map(|(index, (_, packed))| {
-                written(index);
+                written(index)?;
                 packed.open().map(Cow::Owned)
             }),
         );

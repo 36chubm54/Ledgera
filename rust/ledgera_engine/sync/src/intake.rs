@@ -100,7 +100,10 @@ pub(crate) trait Delivery: Place + Permit {
     }
 
     /// How far such a load is, see [`crate::p2p::loading`].
-    fn loaded(&self, _percent: Option<u8>) {}
+    /// An error once the person has stopped it.
+    fn loaded(&self, _percent: Option<u8>) -> P2pResult<()> {
+        Ok(())
+    }
 }
 
 /// Puts one page into the ledger and moves the place with it. Returns the
@@ -134,7 +137,7 @@ pub(crate) fn accept_load(
     place: &impl Place,
     load: &Load,
     next: i64,
-    shown: &dyn Fn(Option<u8>),
+    shown: &dyn Fn(Option<u8>) -> P2pResult<()>,
 ) -> P2pResult<TableCounts> {
     engine.ingest()?;
     let quiet = place.quiet(engine)?;
@@ -142,7 +145,8 @@ pub(crate) fn accept_load(
     let received = engine
         .apply_load(load, &|done| shown(loading::written(done as u64, total)))?
         .received_by_table;
-    shown(loading::written(total, total));
+    // All of it is in the ledger: too late to stop.
+    let _ = shown(loading::written(total, total));
     let through = next.max(place.through(engine)?);
     place.moved(engine, held, through, quiet)?;
     Ok(received)
@@ -155,7 +159,7 @@ fn take_whole(engine: &SyncEngine, feed: &mut impl Delivery) -> P2pResult<TableC
     let mut load = Load::default();
     let mut through = 0;
     let mut fetched = 0;
-    feed.loaded(None);
+    feed.loaded(None)?;
     loop {
         let page = feed.fetch(engine, through)?;
         if page.more && page.next <= through {
@@ -170,7 +174,7 @@ fn take_whole(engine: &SyncEngine, feed: &mut impl Delivery) -> P2pResult<TableC
         through = page.next;
         fetched += page.changes.len() as u64;
         load.add(page.changes)?;
-        feed.loaded(loading::fetched(fetched, page.left));
+        feed.loaded(loading::fetched(fetched, page.left))?;
         if !page.more {
             break;
         }
@@ -439,6 +443,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(tags, 0);
                 read.set(read.get() + 1);
+                Ok(())
             })
             .unwrap();
         assert!(read.get() >= 400);

@@ -16,6 +16,7 @@
 //! The group key is not stored here: the caller keeps it in the platform's
 //! secure storage and passes it in on start; pairing returns the key to store.
 
+use ledgera_engine_storage::{LedgerBefore, forget_ledger_before};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -556,8 +557,13 @@ impl Shared {
     }
 
     fn set_error(&self, error: Option<SyncError>) {
-        // The person changed the group; that an exchange ended is no news.
-        *lock(&self.last_error) = error.filter(|error| error.code != ErrorCode::GroupChanged);
+        // The person changed the group or stopped the load: no news to them.
+        *lock(&self.last_error) = error.filter(|error| {
+            !matches!(
+                error.code,
+                ErrorCode::GroupChanged | ErrorCode::LoadCancelled
+            )
+        });
     }
 
     fn pin(&self, device_id: &str) -> Option<String> {
@@ -804,15 +810,18 @@ impl Shared {
             // Asking from `since` means the peer holds everything before it.
             // The page itself counts as delivered only once the peer has
             // applied it: it asks for the next page, or acknowledges the last
-            // one.
-            engine.mark_sent(peer, since)?;
+            // one. Only the end of the feed is written down: a commit for
+            // every page would make the peer wait for this device's disk.
+            if !has_more {
+                engine.mark_sent(peer, since)?;
+            }
             let mut sent = TableCounts::new();
             for change in &changes {
                 if !change.hlc.ends_with("-skip") && stamp_device(&change.hlc) != peer {
                     *sent.entry(change.table.clone()).or_default() += 1;
                 }
             }
-            self.note_inbound(&engine, peer, &TableCounts::new(), &sent)?;
+            self.note_inbound(&engine, peer, &TableCounts::new(), &sent, !has_more)?;
             let wire = changes
                 .iter()
                 .map(|change| encrypt_change(keys, change))
@@ -878,7 +887,7 @@ impl Shared {
             let received = intake::accept(&engine, held, &PeerPlace(peer), &page)?;
             self.changes_received
                 .fetch_add(total(&received), Ordering::SeqCst);
-            self.note_inbound(&engine, peer, &received, &TableCounts::new())?;
+            self.note_inbound(&engine, peer, &received, &TableCounts::new(), true)?;
             Ok((200, json!({"cursor": engine.peer_cursor(peer)?})))
         });
         result.unwrap_or_else(|error| self.refusal(error))
@@ -934,13 +943,16 @@ impl Shared {
             &PeerPlace(peer),
             &stage.load,
             stage.next,
-            &|percent| self.loading.show(stage.owner, percent),
+            &|percent| {
+                self.loading.show(stage.owner, percent);
+                Ok(())
+            },
         );
         self.loading.end(stage.owner);
         let received = received?;
         self.changes_received
             .fetch_add(total(&received), Ordering::SeqCst);
-        self.note_inbound(engine, peer, &received, &TableCounts::new())?;
+        self.note_inbound(engine, peer, &received, &TableCounts::new(), true)?;
         Ok((200, json!({"cursor": engine.peer_cursor(peer)?})))
     }
 
@@ -970,13 +982,15 @@ impl Shared {
     }
 
     /// A paired peer connected to this device: remember when, and add what
-    /// it carried to its current exchange.
+    /// it carried to its current exchange. `save`: the pages so far go into the
+    /// ledger, not only into memory.
     fn note_inbound(
         &self,
         engine: &SyncEngine,
         peer: &str,
         received: &TableCounts,
         sent: &TableCounts,
+        save: bool,
     ) -> P2pResult<()> {
         let counts = {
             let mut inbound = lock(&self.inbound);
@@ -998,7 +1012,10 @@ impl Shared {
             }
             session.counts.clone()
         };
-        engine.save_exchange(peer, &counts.received, &counts.sent)
+        if save {
+            engine.save_exchange(peer, &counts.received, &counts.sent)?;
+        }
+        Ok(())
     }
 
     fn reach(&self, device_id: &str) -> Reach {
@@ -1428,7 +1445,7 @@ impl Shared {
             keys: &keys,
         };
         let mut done = Exchanged::default();
-        let track = self.loading.track();
+        let track = self.loading.track(exchange == Exchange::Manual);
         let pulled = transport::pull_counted(
             &engine,
             &client,
@@ -1459,7 +1476,7 @@ impl Shared {
         if exchange == Exchange::Pull {
             return Ok(done);
         }
-        let track = self.loading.track();
+        let track = self.loading.track(false);
         let pushed = transport::push_counted(
             &engine,
             &client,
@@ -1488,6 +1505,15 @@ impl Shared {
         })?;
         Ok(done)
     }
+}
+
+fn saved_pins(engine: &SyncEngine) -> P2pResult<HashMap<String, String>> {
+    Ok(engine
+        .peers()?
+        .into_iter()
+        .filter(|peer| !peer.cert.is_empty())
+        .map(|peer| (peer.device_id, peer.cert))
+        .collect())
 }
 
 /// Whether something accepts connections at this address, within a short time.
@@ -1533,6 +1559,7 @@ fn decode_group_key(value: Option<&str>) -> P2pResult<Option<Vec<u8>>> {
 impl P2pService {
     pub fn start(config: P2pConfig) -> P2pResult<Self> {
         let group_key = decode_group_key(config.group_key.as_deref())?;
+        forget_ledger_before(&config.db_path);
         let mut engine = SyncEngine::open(&config.db_path)?;
         if let Some(install_id) = config.install_id.as_deref()
             && engine.claim_install(install_id)?
@@ -1543,12 +1570,7 @@ impl P2pService {
         let device_id = engine.device_id().to_owned();
         let identity = Identity::load_or_create(engine.connection())?;
         let tls = identity.server_config()?;
-        let pins: HashMap<String, String> = engine
-            .peers()?
-            .into_iter()
-            .filter(|peer| !peer.cert.is_empty())
-            .map(|peer| (peer.device_id, peer.cert))
-            .collect();
+        let pins = saved_pins(&engine)?;
         let group = Group::open(&config.db_path, &engine, group_key)?;
         drop(engine);
         let listener = TcpListener::bind(("0.0.0.0", config.port))
@@ -1894,10 +1916,15 @@ impl P2pService {
         replace: bool,
         address: &str,
     ) -> P2pResult<JoinResult> {
+        self.shared.loading.begin();
         let entered;
+        let before;
         {
             let held = lock(&self.shared.sync_lock);
-            entered = self.shared.group.enter(
+            let key = self.shared.group.key();
+            // Without room for a copy the device joins all the same.
+            let copy = LedgerBefore::keep(&self.shared.db_path).ok();
+            entered = match self.shared.group.enter(
                 &held,
                 &Entry {
                     key: &answer.group_key,
@@ -1908,7 +1935,16 @@ impl P2pService {
                     ledger: &answer.ledger,
                     own_name: &self.shared.name,
                 },
-            )?;
+            ) {
+                Ok(entered) => entered,
+                Err(error) => {
+                    // The old entries may be cleared already.
+                    if let Some(copy) = copy {
+                        self.go_back(&held, copy, key)?;
+                    }
+                    return Err(error);
+                }
+            };
             if entered.moved {
                 self.shared.forget_old_group();
             }
@@ -1917,12 +1953,27 @@ impl P2pService {
             if let Some(cert) = &answer.cert {
                 self.shared.save_pin(&engine, &answer.device_id, cert)?;
             }
+            before = copy.map(|copy| (copy, key, engine.last_edit()));
         }
         if let Some(discovery) = lock(&self.discovery).as_ref() {
             discovery.announce();
         }
         let received =
             self.first_exchange(&answer.device_id, address, &answer.name, Exchange::Manual);
+        if let Err(error) = &received
+            && error.code == ErrorCode::LoadCancelled
+            && let Some((copy, key, edits)) = before
+        {
+            let held = lock(&self.shared.sync_lock);
+            // An entry typed in meanwhile would be lost: the device stays in
+            // the group then, with its load unfinished.
+            if SyncEngine::attach(&self.shared.db_path)?.last_edit() == edits {
+                self.go_back(&held, copy, key)?;
+                drop(held);
+                self.group_changed();
+                return Err(loading::cancelled());
+            }
+        }
         Ok(JoinResult {
             group_key: crypto::b64e(&answer.group_key),
             peer_fingerprint: answer
@@ -1932,27 +1983,52 @@ impl P2pService {
                 .unwrap_or_default(),
             peer_device_id: answer.device_id,
             peer_name: answer.name,
+            unfinished: received.is_err(),
             received: received.unwrap_or(0),
             backup: entered.backup,
-            unfinished: received.is_none(),
         })
+    }
+
+    /// Takes a join back: the ledger and its group are what they were.
+    fn go_back(&self, held: &Held<'_>, copy: LedgerBefore, key: Option<Vec<u8>>) -> P2pResult<()> {
+        let shared = &self.shared;
+        // It must not read the ledger in the middle, nor keep what it knew.
+        let mut reader = lock(&shared.reader);
+        *reader = None;
+        copy.put_back()?;
+        shared.group.go_back(held, key)?;
+        drop(reader);
+        shared.forget_old_group();
+        let pins = saved_pins(&SyncEngine::attach(&shared.db_path)?)?;
+        *lock(&shared.pins) = pins;
+        Ok(())
+    }
+
+    /// Stops the first load the person began on this device.
+    pub fn cancel_load(&self) {
+        self.shared.loading.cancel();
     }
 
     /// Pairing has succeeded: the peer has spent its code and saved this
     /// device. A failed first exchange must not lose the group key, so it
     /// is reported through the status and retried by the next sync.
-    fn first_exchange(&self, device_id: &str, address: &str, name: &str, how: Exchange) -> Option<u64> {
-        match self.shared.sync_with(device_id, address, Some(name), how) {
-            Ok(done) => Some(done.received_total()),
-            Err(error) => {
+    fn first_exchange(
+        &self,
+        device_id: &str,
+        address: &str,
+        name: &str,
+        how: Exchange,
+    ) -> P2pResult<u64> {
+        self.shared
+            .sync_with(device_id, address, Some(name), how)
+            .map(|done| done.received_total())
+            .inspect_err(|error| {
                 self.shared.set_error(Some(
                     error
                         .code
                         .because(format!("paired, but the first sync failed: {error}")),
                 ));
-                None
-            }
-        }
+            })
     }
 
     fn connect_paired(&self, address: &str) -> P2pResult<JoinResult> {
@@ -2012,6 +2088,7 @@ impl P2pService {
 
     /// Exchange changes with every known peer, at its latest heard address.
     pub fn sync_all(&self) -> P2pResult<Vec<PeerSyncResult>> {
+        self.shared.loading.begin();
         let peers = self.shared.read(SyncEngine::peers)?;
         let mut results = Vec::new();
         for peer in peers {
@@ -2029,6 +2106,7 @@ impl P2pService {
 
     /// Exchange changes with one paired device now, the user's "Exchange".
     pub fn sync_peer(&self, device_id: &str) -> P2pResult<PeerSyncResult> {
+        self.shared.loading.begin();
         let peer = self
             .shared
             .read(SyncEngine::peers)?

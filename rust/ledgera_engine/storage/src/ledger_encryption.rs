@@ -406,7 +406,7 @@ mod tests {
     use super::*;
     use crate::ledger_access::{lock_ledger, open_ledger, unlock_ledger};
     use crate::{
-        copy_ledger, export_full_backup_json, export_protected_backup, initial_setup_pending,
+        LedgerBefore, copy_ledger, export_full_backup_json, export_protected_backup, initial_setup_pending,
         protect_automatic_backups,
     };
     use ledgera_engine_vault::{KeyFile, SecretKey, recovery};
@@ -728,6 +728,31 @@ mod tests {
         encrypted(&path);
         assert_eq!(dump(&open_ledger(&path).unwrap()), before);
         assert_eq!(wallet(&path).unwrap(), "Synced");
+    }
+
+    #[test]
+    fn a_step_is_taken_back_with_the_same_key() {
+        let folder = Folder::new("before");
+        let path = folder.ledger();
+        encrypted(&path);
+        let files = folder.files();
+        let before = LedgerBefore::keep(&path).unwrap();
+        let copy = format!("{path}.before-join");
+        assert_eq!(ledger_file_state(&copy), Ok(LedgerFileState::Encrypted));
+        // A screen keeps its connection meanwhile.
+        let screen = open_ledger(&path).unwrap();
+        screen
+            .execute("UPDATE wallets SET name = 'Other'", [])
+            .unwrap();
+        before.put_back().unwrap();
+        assert_eq!(wallet(&path).unwrap(), "Savings");
+        let seen: String = screen
+            .query_row("SELECT name FROM wallets", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(seen, "Savings");
+        assert_eq!(ledger_file_state(&path), Ok(LedgerFileState::Encrypted));
+        drop(screen);
+        assert_eq!(folder.files(), files);
     }
 
     #[test]

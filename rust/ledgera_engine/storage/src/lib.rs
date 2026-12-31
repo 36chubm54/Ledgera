@@ -10,6 +10,7 @@ mod excel;
 pub mod https;
 mod id_moves;
 mod ledger_access;
+mod ledger_before;
 mod ledger_encryption;
 mod ledger_identity;
 mod ledger_revision;
@@ -45,6 +46,7 @@ pub use records::*;
 pub use currency::*;
 pub use tags::*;
 use renumber::*;
+pub use ledger_before::{LedgerBefore, forget_ledger_before};
 pub use data_version::{LedgerCompatibility, copy_ledger, ledger_compatibility};
 pub use dates::*;
 pub use carry_over::{

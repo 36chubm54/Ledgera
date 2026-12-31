@@ -104,10 +104,10 @@ fun SyncSection(viewModel: SyncViewModel) {
             }
             // Above the details: they push it out of sight once a device is paired.
             state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
-            state.unfinished?.let { UnfinishedLoadRow(it, state, onRetry = viewModel::retryLoad) }
+            state.unfinished?.let { UnfinishedLoadRow(it, state, onRetry = viewModel::retryLoad, onCancel = viewModel::cancelLoad) }
             val status = state.status
             if (state.enabled || state.searching) {
-                NearbyDevices(state, pairing, onConnect = viewModel::connect)
+                NearbyDevices(state, pairing, onConnect = viewModel::connect, onCancelLoad = viewModel::cancelLoad)
             }
             if (state.searching) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -259,6 +259,8 @@ fun SyncSection(viewModel: SyncViewModel) {
             device = joinTarget,
             busy = state.busy,
             loading = state.loading,
+            cancelling = state.cancelling,
+            onCancelLoad = viewModel::cancelLoad,
             error = state.error,
             onJoin = { address, code -> viewModel.join(address, code) },
             onDismiss = { showJoinDialog = false; joinTarget = null; viewModel.clearFeedback() },
@@ -266,7 +268,7 @@ fun SyncSection(viewModel: SyncViewModel) {
         // Close the dialog once the join has succeeded.
         LaunchedEffect(state.busy, state.notice) {
             val notice = state.notice
-            if (!state.busy && notice != null && (notice.startsWith("Joined the group") || notice.startsWith("Connected to"))) {
+            if (!state.busy && notice != null && (notice.startsWith("Joined the group") || notice.startsWith("Connected to") || notice == LOAD_CANCELLED_NOTICE)) {
                 showJoinDialog = false
                 joinTarget = null
             }
@@ -338,24 +340,38 @@ private fun progressButtonColors(working: Boolean) = if (working) {
 }
 
 @Composable
-private fun UnfinishedLoadRow(load: UnfinishedLoad, state: SyncUiState, onRetry: () -> Unit) {
+private fun UnfinishedLoadRow(load: UnfinishedLoad, state: SyncUiState, onRetry: () -> Unit, onCancel: () -> Unit) {
     // On its way again: the button says how far it is.
     if (state.loading == null) LText(
-        if (load.gives) {
-            "Your ledger has not reached ${load.name}: the connection broke. Keep both devices on."
-        } else {
-            "The ledger of ${load.name} has not arrived: the connection broke. Keep both devices on."
+        when {
+            load.stopped -> "The ledger of ${load.name} has not arrived: its loading was cancelled."
+            load.gives -> "Your ledger has not reached ${load.name}: the connection broke. Keep both devices on."
+            else -> "The ledger of ${load.name} has not arrived: the connection broke. Keep both devices on."
         },
         style = MaterialTheme.typography.bodyMedium,
         color = Ledgera.colors.warning,
     )
-    Button(onClick = onRetry, enabled = !state.busy, colors = progressButtonColors(state.loading != null)) {
-        LText(state.loading?.let { loadingText(it.percent) } ?: "Retry")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = onRetry, enabled = !state.busy, colors = progressButtonColors(state.loading != null)) {
+            LText(state.loading?.let { loadingText(it.percent) } ?: "Retry")
+        }
+        if (state.loading != null && !load.gives) CancelLoadButton(state.cancelling, onCancel)
     }
 }
 
+/** The page being fetched is waited for, so the load may end a moment later. */
 @Composable
-private fun NearbyDevices(state: SyncUiState, pairing: TapPairingState, onConnect: (SyncNearbyDevice) -> Unit) {
+private fun CancelLoadButton(cancelling: Boolean, onCancel: () -> Unit) {
+    TextButton(onClick = onCancel, enabled = !cancelling) { LText(if (cancelling) "Cancelling…" else "Cancel") }
+}
+
+@Composable
+private fun NearbyDevices(
+    state: SyncUiState,
+    pairing: TapPairingState,
+    onConnect: (SyncNearbyDevice) -> Unit,
+    onCancelLoad: () -> Unit,
+) {
     val peerIds = state.peers.map { it.deviceId }.toSet()
     val asking = pairing.asking
     // The device being connected keeps its row to the end: the button says how far it is.
@@ -401,6 +417,13 @@ private fun NearbyDevices(state: SyncUiState, pairing: TapPairingState, onConnec
                 enabled = free,
                 colors = progressButtonColors(ask != null),
             ) { LText(ask?.let(::askingText) ?: "Connect") }
+        }
+        // Below the row: on a phone the two do not fit beside the name.
+        val taking = pairing.outgoing as? OutgoingAsk.Transferring
+        if (device.deviceId == asking?.deviceId && taking?.gives == false) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                CancelLoadButton(state.cancelling, onCancelLoad)
+            }
         }
     }
 }
@@ -577,6 +600,8 @@ internal fun JoinSyncGroupDialog(
     device: SyncNearbyDevice?,
     busy: Boolean,
     loading: SyncLoading?,
+    cancelling: Boolean,
+    onCancelLoad: () -> Unit,
     error: String?,
     onJoin: (address: String, code: String) -> Unit,
     onDismiss: () -> Unit,
@@ -628,7 +653,13 @@ internal fun JoinSyncGroupDialog(
                         else -> "Join"
                     },
                 ) } },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { LText("Cancel") } },
+        dismissButton = {
+            if (loading != null) {
+                CancelLoadButton(cancelling, onCancelLoad)
+            } else {
+                TextButton(onClick = onDismiss, enabled = !busy) { LText("Cancel") }
+            }
+        },
     )
 }
 

@@ -80,7 +80,13 @@ data class TapPairingState(
  * The two are paired, but the line broke while the ledger was on its way: nothing of it was written.
  * [gives]: it was on its way to the other device.
  */
-data class UnfinishedLoad(val deviceId: String, val name: String, val gives: Boolean = false)
+data class UnfinishedLoad(
+    val deviceId: String,
+    val name: String,
+    val gives: Boolean = false,
+    /** The person stopped it, and the devices stayed paired. */
+    val stopped: Boolean = false,
+)
 
 /** What pairing by one tap needs from the sync of this device. */
 internal interface TapPairingHost {
@@ -96,8 +102,12 @@ internal interface TapPairingHost {
     /**
      * Runs [work], which enters a group and then moves a whole ledger, and tells [show] how far it is.
      * The key is stored as soon as the group is entered: an app closed meanwhile must not lose it.
+     * Null when the person stopped the load: the ledger and its group are what they were.
      */
-    suspend fun entering(show: (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> SyncJoinResult): SyncJoinResult
+    suspend fun entering(show: (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> SyncJoinResult): SyncJoinResult?
+
+    /** The person has pressed "Cancel" during the load. */
+    val cancellingLoad: Boolean
 
     /** The ledger handed over stopped coming, or came in full: only the ledger knows which. */
     suspend fun loadEnded(load: UnfinishedLoad)
@@ -181,9 +191,9 @@ internal class TapPairing(
 
     private suspend fun finish(name: String, leaves: List<String>, gives: Boolean) {
         if (leaves.isNotEmpty()) host.beforeLeaving()
-        val result = host.entering(::showSent) { finishAsking() }
+        val result = host.entering(::showSent) { finishAsking() } ?: return outgoing(null)
         try {
-            val unfinished = UnfinishedLoad(result.peerDeviceId, name, gives).takeIf { result.unfinished }
+            val unfinished = UnfinishedLoad(result.peerDeviceId, name, gives, host.cancellingLoad).takeIf { result.unfinished }
             host.paired(result.groupKey, pairedNotice(name, result), unfinished)
         } finally {
             outgoing(null)

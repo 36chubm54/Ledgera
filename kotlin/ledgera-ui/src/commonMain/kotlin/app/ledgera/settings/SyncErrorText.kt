@@ -34,6 +34,7 @@ internal fun syncErrorText(code: SyncErrorCode, cloud: Boolean = false): String 
     SyncErrorCode.NO_DISCOVERY -> "Devices cannot be found automatically on this network. Connect by address"
     SyncErrorCode.PORT_BUSY -> "The sync port is busy: another copy of Ledgera may be running"
     SyncErrorCode.STOPPED -> "Sync between devices is not running"
+    SyncErrorCode.LOAD_CANCELLED -> LOAD_CANCELLED_NOTICE
     SyncErrorCode.RESTORE_DELETED -> "This edit refers to an entry deleted since and cannot be restored"
     SyncErrorCode.RESTORE_EXPIRED -> "This replaced edit is no longer kept"
     SyncErrorCode.ASK_DECLINED -> "The other device declined the connection. To ask again, open the Sync page there"

@@ -150,8 +150,8 @@ by its stamp; a one-way action would only leave a device behind.
   `last_sent`, `last_breakdown`); requests of one peer within 20 s form one
   exchange on the serving side.
 - **Waiting to be sent.** `sync_peers.sent_lseq` is how far into this
-  device's journal the peer holds (a page it asked past, an acknowledged
-  last page or an accepted push);
+  device's journal the peer holds (the place it asked its last page from, an
+  acknowledged last page or an accepted push);
   pending = journal entries after it not stamped by the peer, plus local
   edits not in the journal yet. Unknown (not shown) until the first exchange.
 - **Reach.** `direct`: heard in announcements or answered within 2 min;
@@ -265,6 +265,19 @@ not page by page:
   journal rows follow the page. An older build does not send it: its pushed
   pages are applied one by one, as before, and the size is unknown. An older
   build ignores the field.
+- **"Cancel"** (`sync_cancel_load`) works on the device that takes a ledger,
+  until the commit. A copy of the ledger file is kept next to it while a group
+  is entered (`LedgerBefore`, `ledger.db.before-join`, with the same key when
+  the ledger is encrypted) and is put back in one transaction, so the entries,
+  the group and the paired devices are what they were, also after "Replace".
+  The waiting call fails with `load_cancelled`. When the person has made an
+  entry meanwhile, putting the copy back would lose it: the device stays in the
+  group then, with the load `unfinished`. The same copy is put back when
+  entering the group fails half-way. The device that gave its ledger still
+  lists this one as paired.
+- **No waiting for the disk.** A commit waits for the disk several times.
+  `ingest` writes nothing when the journal is complete, and the serving device
+  notes what it has sent with the last page, not with every one.
 - **Percent.** Half for the download, half for the writing, both counted in
   changes, never by a timer; it does not go back (`p2p/loading.rs`). The
   sending side counts the pages the peer has taken. `sync_loading` gives it to

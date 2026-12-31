@@ -352,7 +352,7 @@ class SettingsViewModel(
                     baseCurrency = data.first,
                     backupPreview = null,
                     backupPath = null,
-                        notice = "Backup restored: ${result.importedRows} rows, ${result.assetRows} assets, ${result.goalRows} goals, ${result.distributionRows} Distribution entries",
+                        notice = "Backup restored: ${result.recordRows} operations, ${result.assetRows} assets, ${result.goalRows} goals, ${result.distributionRows} Distribution entries",
                 )
             }.onFailure(::showError)
         }
@@ -372,7 +372,7 @@ class SettingsViewModel(
                 .onSuccess { result ->
                     mutableState.value = mutableState.value.copy(
                         loading = false,
-                        notice = "Backup exported: ${result.importedRows} rows, ${result.assetRows} assets, ${result.goalRows} goals, ${result.distributionRows} Distribution entries",
+                        notice = "Backup exported: ${result.recordRows} operations, ${result.assetRows} assets, ${result.goalRows} goals, ${result.distributionRows} Distribution entries",
                     )
                 }.onFailure(::showError)
         }

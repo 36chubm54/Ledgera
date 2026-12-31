@@ -67,9 +67,9 @@ Available providers: {providers}	Доступные источники: {provide
 Average monthly expenses	Средние расходы за месяц
 Average monthly income	Средний доход за месяц
 Back to the previous tab	Назад к предыдущей вкладке
-Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия экспортирована: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
+Backup exported: {rows} operations, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия экспортирована: операций — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
 Backup file is required	Выберите файл резервной копии
-Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия восстановлена: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
+Backup restored: {rows} operations, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия восстановлена: операций — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
 Balance	Баланс
 Balance: {amount}	Баланс: {amount}
 Balance after: {amount}	Останется: {amount}
@@ -535,7 +535,7 @@ Retries (0-3)	Повторные попытки (0–3)
 Review current values, status, and snapshot details for tracked assets	Просматривайте текущие значения, состояние и сведения о снимках отслеживаемых активов
 Rows skipped: {count}	Пропущено строк: {count}
 Rows to import: {count}	Строк для импорта: {count}
-Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Записи: {rows} · Активы: {assets} · Снимки: {snapshots} · Цели: {goals} · Распределение: {distribution} · Курсы: {rates}
+Operations: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Операции: {rows} · Активы: {assets} · Снимки: {snapshots} · Цели: {goals} · Распределение: {distribution} · Курсы: {rates}
 Check the open ledger for mistakes. Nothing in it is changed.	Проверить открытую базу на ошибки. Данные при этом не меняются.
 Run audit	Запустить аудит
 Running...	Выполняется...
@@ -1610,3 +1610,6 @@ Budget limit is required	Укажите лимит
 Start date is required	Укажите дату начала
 End date is required	Укажите дату окончания
 No assets yet. Add a deposit, a home or a car to count it in your net worth.	Активов пока нет. Добавьте вклад, жильё или машину, чтобы учесть их в чистом капитале.
+Loading was cancelled. This device is as it was before.	Загрузка отменена. На этом устройстве всё осталось как было.
+The ledger of {name} has not arrived: its loading was cancelled.	Учёт с устройства {name} не пришёл: загрузка отменена.
+Cancelling…	Отменяем…

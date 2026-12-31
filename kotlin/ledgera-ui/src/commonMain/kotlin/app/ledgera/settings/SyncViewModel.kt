@@ -122,6 +122,8 @@ data class SyncUiState(
     val pendingJoin: Pair<String, String>? = null,
     /** Joining by code, or [SyncViewModel.retryLoad]: how far the ledger is. */
     val loading: SyncLoading? = null,
+    /** The person has stopped the load; the engine has not yet. */
+    val cancelling: Boolean = false,
     /** A group is being entered: its device is in [peers] before the key is stored. */
     val entering: Boolean = false,
     /** Paired, but the ledger has not come over yet. */
@@ -194,6 +196,8 @@ class SyncViewModel(
                 show: (SyncLoading) -> Unit,
                 work: suspend LocalSyncEngine.() -> SyncJoinResult,
             ) = enterGroup(show, work)
+
+            override val cancellingLoad: Boolean get() = state.value.cancelling
 
             override suspend fun loadEnded(load: UnfinishedLoad) {
                 mutableState.update { it.copy(unfinished = load) }
@@ -404,10 +408,11 @@ class SyncViewModel(
     private suspend fun completeJoin(target: String, code: String, replace: Boolean) {
         val paired = code.isEmpty()
         if (!paired) tellOtherLedgers()
-        val result = try {
-            enterGroup(::showLoading) {
+        val (result, stopped) = try {
+            val joined = enterGroup(::showLoading) {
                 if (replace) joinSyncGroupReplacing(target, code) else joinSyncGroup(target, code)
             }
+            (joined ?: return) to state.value.cancelling
         } finally {
             mutableState.update { it.copy(loading = null) }
         }
@@ -420,7 +425,7 @@ class SyncViewModel(
             it.copy(
                 notice = notice,
                 joinedFingerprint = fingerprint?.let { result.peerName to it },
-                unfinished = if (result.unfinished) UnfinishedLoad(result.peerDeviceId, result.peerName) else it.unfinished,
+                unfinished = if (result.unfinished) UnfinishedLoad(result.peerDeviceId, result.peerName, stopped = stopped) else it.unfinished,
             )
         }
         refreshNow()
@@ -430,13 +435,14 @@ class SyncViewModel(
     private suspend fun enterGroup(
         show: (SyncLoading) -> Unit,
         work: suspend LocalSyncEngine.() -> SyncJoinResult,
-    ): SyncJoinResult {
-        mutableState.update { it.copy(entering = true) }
+    ): SyncJoinResult? {
+        mutableState.update { it.copy(entering = true, cancelling = false) }
         try {
             var stored = false
             val result = engine.followingLoad(
                 show = { loading ->
                     show(loading)
+                    stopIfAsked()
                     // To the end, also when the load is over meanwhile.
                     if (!stored) {
                         withContext(NonCancellable) {
@@ -451,9 +457,36 @@ class SyncViewModel(
             )
             rememberKey(result.groupKey)
             return result
+        } catch (error: Throwable) {
+            if (syncErrorCode(error) != SyncErrorCode.LOAD_CANCELLED) throw error
+            withContext(NonCancellable) { backToOldGroup() }
+            return null
         } finally {
             mutableState.update { it.copy(entering = false) }
         }
+    }
+
+    /** The load was stopped, and the engine is in the group it was in before, if in any. */
+    private suspend fun backToOldGroup() {
+        val key = engine.syncGroupKey()
+        if (key != null) {
+            rememberKey(key)
+        } else {
+            forgetKey()
+        }
+        mutableState.update { it.copy(notice = LOAD_CANCELLED_NOTICE, error = null) }
+        refreshNow()
+    }
+
+    /** "Cancel" while the ledger of another device is being loaded here. */
+    fun cancelLoad() {
+        mutableState.update { it.copy(cancelling = true) }
+        launchSafely { engine.cancelSyncLoad() }
+    }
+
+    /** "Cancel" may come before the engine has begun the load, and it hears only later ones. */
+    private suspend fun stopIfAsked() {
+        if (state.value.cancelling) engine.cancelSyncLoad()
     }
 
     private fun showLoading(loading: SyncLoading) = mutableState.update { it.copy(loading = loading) }
@@ -461,22 +494,24 @@ class SyncViewModel(
     /** The line broke during the first load: begins it again. */
     fun retryLoad() {
         val load = state.value.unfinished ?: return
+        mutableState.update { it.copy(cancelling = false) }
         launchSafely(busy = true) {
             val result = try {
-                engine.followingLoad(::showLoading) { syncWithPeer(load.deviceId) }
+                engine.followingLoad({ showLoading(it); stopIfAsked() }) { syncWithPeer(load.deviceId) }
             } finally {
                 mutableState.update { it.copy(loading = null) }
             }
             val done = result.error == null && !result.waitsForPeer
+            val stopped = result.error == SyncErrorCode.LOAD_CANCELLED
             mutableState.update {
                 it.copy(
-                    unfinished = if (done) null else it.unfinished,
+                    unfinished = if (done) null else it.unfinished?.copy(stopped = stopped),
                     notice = when {
                         done -> "Everything is up to date"
                         result.waitsForPeer -> waitingNotice(load.name)
                         else -> null
                     },
-                    error = result.error?.let(::syncErrorText),
+                    error = result.error?.takeIf { !stopped }?.let(::syncErrorText),
                 )
             }
             refreshNow()
@@ -580,12 +615,9 @@ class SyncViewModel(
     fun leaveGroup() = launchSafely(busy = true) {
         cloud?.onLeaveGroup()
         engine.leaveSyncGroup()
-        groupKey = null
-        withContext(storeDispatcher) { store.discardGroupKey() }
+        forgetKey()
         mutableState.update {
             it.copy(
-                inGroup = false,
-                keyNotStored = false,
                 pairing = null,
                 peers = emptyList(),
                 lastResults = emptyList(),
@@ -593,6 +625,12 @@ class SyncViewModel(
             )
         }
         if (state.value.enabled) refreshNow()
+    }
+
+    private suspend fun forgetKey() {
+        groupKey = null
+        withContext(storeDispatcher) { store.discardGroupKey() }
+        mutableState.update { it.copy(inGroup = false, keyNotStored = false) }
     }
 
     fun clearFeedback() {
@@ -812,6 +850,8 @@ class SyncViewModel(
 private fun UnfinishedLoad.arrived(peer: SyncPeer): Boolean = if (gives) peer.pending == 0L else peer.lastSyncAt != null
 
 internal const val DEFAULT_SYNC_PORT = 53319
+
+internal const val LOAD_CANCELLED_NOTICE = "Loading was cancelled. This device is as it was before."
 private const val SERVICE_START_WAIT_MILLIS = 15_000L
 
 /** "192.168.1.5" becomes "192.168.1.5:53319"; an address with a port is kept; bare IPv6 gets brackets. */

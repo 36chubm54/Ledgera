@@ -61,7 +61,7 @@ class LargeTextTest {
     @Test
     fun fieldsKeepTheirHeightWhenLittleRoomIsLeft() {
         val forms = listOf<@Composable () -> Unit>(
-            { JoinSyncGroupDialog(null, busy = false, loading = null, error = null, onJoin = { _, _ -> }, onDismiss = {}) },
+            { JoinSyncGroupDialog(null, busy = false, loading = null, cancelling = false, onCancelLoad = {}, error = null, onJoin = { _, _ -> }, onDismiss = {}) },
             { ExchangeRateCredentialDialog("missing", loading = false, error = null, onSave = {}, onCancel = {}) },
         )
         for (form in forms) inFormScene(form, height = 280) {

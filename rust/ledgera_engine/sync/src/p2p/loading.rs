@@ -4,7 +4,9 @@
 //! before a number could be read. The percent comes from counted changes,
 //! never from a clock.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::p2p::P2pResult;
+use crate::{ErrorCode, SyncError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -25,12 +27,19 @@ struct State {
 pub(crate) struct Loading {
     state: Mutex<Option<State>>,
     owners: AtomicU64,
+    cancelled: AtomicBool,
 }
 
 /// One load; what it said last leaves the screen with it.
 pub(crate) struct Track<'a> {
     loading: &'a Loading,
     owner: u64,
+    /// The person began this load here and may stop it.
+    asked_for: bool,
+}
+
+pub(crate) fn cancelled() -> SyncError {
+    ErrorCode::LoadCancelled.because("the load was stopped on this device")
 }
 
 impl Loading {
@@ -44,11 +53,22 @@ impl Loading {
         self.owners.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    pub fn track(&self) -> Track<'_> {
+    pub fn track(&self, asked_for: bool) -> Track<'_> {
         Track {
             loading: self,
             owner: self.owner(),
+            asked_for,
         }
+    }
+
+    /// The person begins a load: an earlier "Cancel" was not about this one.
+    pub fn begin(&self) {
+        self.cancelled.store(false, Ordering::SeqCst);
+    }
+
+    /// Heard before the next page and the next change written.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
     }
 
     /// `percent` is `None` until the size of the load is known. The number
@@ -84,8 +104,13 @@ impl Loading {
 }
 
 impl Track<'_> {
-    pub fn show(&self, percent: Option<u8>) {
+    /// An error once the person has stopped the load.
+    pub fn show(&self, percent: Option<u8>) -> P2pResult<()> {
+        if self.asked_for && self.loading.cancelled.load(Ordering::SeqCst) {
+            return Err(cancelled());
+        }
         self.loading.show(self.owner, percent);
+        Ok(())
     }
 }
 
@@ -141,13 +166,13 @@ mod tests {
     fn the_number_never_goes_back_and_leaves_with_its_load() {
         let loading = Loading::default();
         assert_eq!(loading.percent(), None);
-        let first = loading.track();
-        first.show(None);
+        let first = loading.track(true);
+        first.show(None).unwrap();
         assert_eq!(loading.percent(), Some(None));
-        first.show(Some(40));
-        first.show(Some(30));
-        let second = loading.track();
-        second.show(Some(90));
+        first.show(Some(40)).unwrap();
+        first.show(Some(30)).unwrap();
+        let second = loading.track(true);
+        second.show(Some(90)).unwrap();
         drop(second);
         assert_eq!(loading.percent(), Some(Some(40)));
         drop(first);

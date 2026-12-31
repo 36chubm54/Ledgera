@@ -171,6 +171,13 @@ pub fn loading() -> Option<Option<u8>> {
     current().and_then(|service| service.loading())
 }
 
+/// "Cancel" during the first load; does nothing when there is none.
+pub fn cancel_load() {
+    if let Some(service) = current() {
+        service.cancel_load();
+    }
+}
+
 pub fn ask_cancel() -> P2pResult<()> {
     with_service(|service| {
         service.ask_cancel();
