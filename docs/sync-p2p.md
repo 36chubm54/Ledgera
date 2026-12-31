@@ -152,6 +152,20 @@ all places to 0 once (`peer_feeds_read` in `sync_state`), and the feeds are read
 from the start; versions already here, deleted ones included, change nothing.
 The cloud has one feed per account and no places of single devices.
 
+## Journal numbers only grow
+
+The others ask for entries after the last `lseq` they have read, so a number
+given out once must not be given out again. A new entry gets the larger of the
+last number and the clock in milliseconds, plus one: an older copy of the file
+put back by hand goes on above what was read before. After "Cancel" puts the
+ledger back, `SyncEngine::renumber_after` moves the whole journal above what the
+host may have read meanwhile; devices of the old group read it once more. A
+restored JSON backup is an ordinary edit of the same journal.
+
+Entries made after an old copy of the file and lost with it stay on the other
+devices, but do not come back to this one: they are its own versions, which
+peers do not send back.
+
 ## Exchanges and what the user sees
 
 There is one action, "Exchange": pull the peer's changes, then push this

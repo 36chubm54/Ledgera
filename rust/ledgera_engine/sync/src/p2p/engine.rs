@@ -766,6 +766,41 @@ impl SyncEngine {
         self.state_int("lseq")
     }
 
+    fn set_last_lseq(&self, lseq: i64) -> P2pResult<()> {
+        self.conn
+            .run(
+                "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('lseq', ?1)",
+                [lseq.to_string()],
+            )
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
+    /// The ledger is again what it was, while others may have read its journal
+    /// up to `through` meanwhile. Every entry gets a number after that, in the
+    /// same order, or the old ones would look as if they had been read.
+    pub(crate) fn renumber_after(&self, through: i64) -> P2pResult<()> {
+        self.in_tx(|this| {
+            let base = this.last_lseq()?.max(through).max(hlc::wall_ms());
+            let entries = this
+                .conn
+                .execute(
+                    "UPDATE sync_entities SET lseq = ?1 + place.number
+                     FROM (SELECT uuid, ROW_NUMBER() OVER (ORDER BY lseq) AS number
+                           FROM sync_entities) AS place
+                     WHERE place.uuid = sync_entities.uuid",
+                    [base],
+                )
+                .map_err(sql_err)?;
+            this.set_last_lseq(base + i64::try_from(entries).unwrap_or(0))?;
+            this.conn
+                .execute("UPDATE sync_peers SET sent_lseq = NULL", [])
+                .map_err(sql_err)?;
+            // The cloud's place is a number of this journal as well.
+            crate::relay::position::send_all_again(this)
+        })
+    }
+
     /// Journals a version made here: its base is the version journaled before.
     fn touch(&self, table: &str, uuid: &str, stamp: &str, deleted: bool) -> P2pResult<()> {
         let previous: Option<(String, String)> = self
@@ -852,13 +887,11 @@ impl SyncEngine {
             hashes,
             changed,
         } = lineage;
-        let lseq = self.state_int("lseq")? + 1;
-        self.conn
-            .run(
-                "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('lseq', ?1)",
-                [lseq.to_string()],
-            )
-            .map_err(sql_err)?;
+        // Never lower than a number given out before, also when the file is an
+        // older copy put back by hand and its counter has gone back: the others
+        // remember how far they have read and ask for nothing below that.
+        let lseq = self.state_int("lseq")?.max(hlc::wall_ms()) + 1;
+        self.set_last_lseq(lseq)?;
         self.conn
             .run(
                 "INSERT INTO sync_entities

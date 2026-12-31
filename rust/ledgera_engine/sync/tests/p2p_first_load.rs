@@ -268,9 +268,14 @@ fn whole(path: &str) -> Vec<String> {
         ("tags", "uuid || name || updated_at"),
         ("records", "uuid || category || updated_at"),
         ("wallets", "uuid || name || updated_at"),
-        ("sync_entities", "uuid || hlc || lseq"),
+        // Without the numbers of the journal: they only grow.
+        ("sync_entities", "uuid || hlc || deleted"),
         ("sync_peers", "device_id || cursor || cert"),
-        ("sync_state", "key || '=' || value"),
+        (
+            "(SELECT * FROM sync_state WHERE key NOT IN
+                ('lseq', 'relay_turn', 'relay_push_lseq', 'relay_push_packed'))",
+            "key || '=' || value",
+        ),
         ("schema_meta", "key || '=' || value"),
     ] {
         all.push(table.to_owned());
@@ -479,4 +484,73 @@ fn a_stop_works_when_the_host_is_heard_meanwhile() {
     thread::sleep(Duration::from_millis(500));
     assert_eq!(texts(&mine, "SELECT name FROM tags"), ["mine"]);
     assert_eq!(phone.group_key(), None);
+}
+
+/// While a device enters a group its host may already read from it. A "Cancel"
+/// brings the journal back to what it was, and the host's place in it must not
+/// hide what this device gives when it comes again.
+#[test]
+fn entries_arrive_after_a_stopped_load_the_host_read_from() {
+    let (mine, theirs) = (ledger("again-a"), full_ledger("again-b"));
+    let add = |name: &str| {
+        Connection::open(&mine)
+            .unwrap()
+            .execute(
+                "INSERT INTO records (type, date, wallet_id, amount_original, currency,
+                     rate_at_operation, amount_base, category)
+                 VALUES ('income', '2026-12-01', 2, 10, 'KZT', 1, 10, ?1)",
+                [name],
+            )
+            .unwrap();
+    };
+    // Not in the main wallet: joining a group gives its entries new stamps.
+    Connection::open(&mine)
+        .unwrap()
+        .execute(
+            "INSERT INTO wallets (id, name, currency, system) VALUES (2, 'Card', 'KZT', 0)",
+            [],
+        )
+        .unwrap();
+    add("before 1");
+    add("before 2");
+    let (phone, laptop) = (service(&mine, "Phone"), service(&theirs, "Laptop"));
+    // In a group of its own before, so these entries are in the journal.
+    phone.open_pairing().unwrap();
+    phone.close_pairing();
+    SyncEngine::attach(&mine).unwrap().ingest().unwrap();
+    let address = format!("127.0.0.1:{}", laptop.port());
+    let own = format!("127.0.0.1:{}", phone.port());
+    let code = laptop.open_pairing().unwrap().code;
+    let error = thread::scope(|scope| {
+        let running = scope.spawn(|| phone.join_replacing(&address, &code));
+        while phone.loading().flatten().is_none_or(|percent| percent < 1) {
+            assert!(!running.is_finished());
+            thread::sleep(Duration::from_micros(200));
+        }
+        scope.spawn(|| laptop.sync_with(phone.device_id(), &own));
+        let watch = Connection::open(&theirs).unwrap();
+        while !running.is_finished()
+            && watch
+                .query_row(
+                    "SELECT cursor FROM sync_peers WHERE device_id = ?1",
+                    [phone.device_id()],
+                    |row| row.get::<_, i64>(0),
+                )
+                .is_ok_and(|cursor| cursor == 0)
+        {
+            thread::sleep(Duration::from_micros(200));
+        }
+        phone.cancel_load();
+        running.join().unwrap()
+    })
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::LoadCancelled);
+
+    add("after");
+    let code = laptop.open_pairing().unwrap().code;
+    phone.join(&address, &code).unwrap();
+    assert_eq!(
+        texts(&theirs, "SELECT category FROM records WHERE category <> 'Food' ORDER BY category"),
+        ["after", "before 1", "before 2"]
+    );
 }

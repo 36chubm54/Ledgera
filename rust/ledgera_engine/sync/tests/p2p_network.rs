@@ -1736,3 +1736,60 @@ fn entries_lost_before_come_back_and_nothing_else_changes() {
     let f = ledgera_engine_sync::p2p::SyncEngine::open(&path_f).unwrap();
     assert!(f.peer_cursor(g.device_id()).unwrap() > 0);
 }
+
+/// The ledger file is put in place of the present one by hand, from a copy
+/// made earlier: what is entered then must still reach the others.
+#[test]
+fn entries_made_in_an_older_copy_of_the_file_reach_the_others() {
+    let (path_a, path_b) = (ledger("old-a"), ledger("old-b"));
+    let (a, b) = (service(&path_a, "A"), service(&path_b, "B"));
+    let code = a.open_pairing().unwrap().code;
+    b.join(&address(&a), &code).unwrap();
+    add_record(&path_a, "early");
+    b.sync_with(a.device_id(), &address(&a)).unwrap();
+    let copy = format!("{path_a}.copy");
+    std::fs::copy(&path_a, &copy).unwrap();
+    for entry in ["late1", "late2", "late3"] {
+        add_record(&path_a, entry);
+    }
+    b.sync_with(a.device_id(), &address(&a)).unwrap();
+    let key = a.group_key();
+    drop(a);
+    std::fs::copy(&copy, &path_a).unwrap();
+    add_record(&path_a, "new");
+    let a = P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        auto_exchange_interval_ms: 0,
+        push_delay_ms: 0,
+        group_key: key,
+        ..P2pConfig::new(&path_a, "A")
+    })
+    .unwrap();
+    for _ in 0..2 {
+        a.sync_with(b.device_id(), &address(&b)).unwrap();
+        b.sync_with(a.device_id(), &address(&a)).unwrap();
+    }
+    assert_eq!(categories(&path_b), ["early", "late1", "late2", "late3", "new"]);
+}
+
+/// "Restore" in the app writes the entries of a backup into the same ledger.
+#[test]
+fn a_backup_restored_in_the_app_reaches_the_others() {
+    let (path_a, path_b) = (ledger("json-a"), ledger("json-b"));
+    let (a, b) = (service(&path_a, "A"), service(&path_b, "B"));
+    let code = a.open_pairing().unwrap().code;
+    b.join(&address(&a), &code).unwrap();
+    add_record(&path_a, "early");
+    let copy = format!("{path_a}.json");
+    ledgera_engine_storage::export_full_backup_json(&path_a, &copy).unwrap();
+    for entry in ["late1", "late2", "late3"] {
+        add_record(&path_a, entry);
+    }
+    b.sync_with(a.device_id(), &address(&a)).unwrap();
+    ledgera_engine_storage::import_full_backup_json(&path_a, &copy).unwrap();
+    add_record(&path_a, "new");
+    b.sync_with(a.device_id(), &address(&a)).unwrap();
+    assert_eq!(categories(&path_a), ["early", "new"]);
+    assert_eq!(categories(&path_b), categories(&path_a));
+}

@@ -797,7 +797,9 @@ impl Shared {
         // It must not read the ledger in the middle, nor keep what it knew.
         let mut reader = lock(&self.reader);
         *reader = None;
+        let through = SyncEngine::attach(&self.db_path)?.last_lseq()?;
         copy.put_back()?;
+        SyncEngine::attach(&self.db_path)?.renumber_after(through)?;
         self.group.go_back(held, key)?;
         drop(reader);
         self.forget_old_group();
