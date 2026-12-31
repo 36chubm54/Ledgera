@@ -312,7 +312,10 @@ impl LedgeraEngine {
 
     /// Joins the group of this account's device that shows `code`. With
     /// `replace` the ledger's entries give way to the group's (backup first).
-    /// `received` stays 0: the data arrives by the background pull.
+    /// Returns when the group's ledger is here (`sync_loading` tells how far it
+    /// is, `sync_cancel_load` stops it). From a device with an earlier build
+    /// `received` is 0 and the data arrives by the background pull; so it does
+    /// when the load is `unfinished`.
     pub fn relay_join(
         &self,
         code: String,
@@ -323,10 +326,10 @@ impl LedgeraEngine {
                 group_key: joined.group_key,
                 peer_device_id: joined.peer_device_id,
                 peer_name: joined.peer_name,
-                received: 0,
+                received: count(joined.received),
                 peer_fingerprint: String::new(),
                 backup_path: joined.backup,
-                unfinished: false,
+                unfinished: joined.unfinished,
             })
             .map_err(SyncFailure::from)
     }

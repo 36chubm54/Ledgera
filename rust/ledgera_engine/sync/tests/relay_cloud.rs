@@ -1760,3 +1760,230 @@ fn an_older_server_keeps_working() {
     let error = client.erase_ledger("n-1").unwrap_err();
     assert_eq!(error.code, ErrorCode::ServerOutdated, "{error}");
 }
+
+/// What the devices of the account sent, as `client` sees the feed.
+fn entities(client: &RelayClient, since: i64) -> (Vec<String>, i64) {
+    let page = client.pull("", since, 500, 0).unwrap();
+    assert!(!page.more);
+    let entities = page.changes.into_iter().map(|item| item.entity).collect();
+    (entities, page.next)
+}
+
+fn packed(entities: &[String]) -> usize {
+    entities
+        .iter()
+        .filter(|entity| entity.starts_with("key:page:"))
+        .count()
+}
+
+fn single(entities: &[String]) -> usize {
+    entities
+        .iter()
+        .filter(|entity| !entity.starts_with("key:") && !entity.starts_with("resync:"))
+        .count()
+}
+
+fn add_many(path: &str, count: usize) {
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(&format!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {count})
+         INSERT INTO tags (name, color) SELECT 'many ' || i, '#112233' FROM n;"
+    ))
+    .unwrap();
+}
+
+fn many(path: &str) -> usize {
+    Connection::open(path)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM tags WHERE name LIKE 'many %'", [], |r| r.get::<_, i64>(0))
+        .unwrap()
+        .try_into()
+        .unwrap()
+}
+
+#[test]
+fn a_join_brings_the_whole_ledger_at_once_and_says_how_far_it_is() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("whole");
+    add_many(&path_a, 2500);
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    let code = cloud_a.open_pairing().unwrap().code;
+    let mut shown = Vec::new();
+    let joined = std::thread::scope(|scope| {
+        let join = scope.spawn(|| cloud_b.join(&code, false).unwrap());
+        while !join.is_finished() {
+            if let Some(Some(percent)) = b.loading() {
+                shown.push(percent);
+                // Nothing of it is in the ledger before all of it is.
+                assert!([0, 2500].contains(&many(&path_b)));
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        join.join().unwrap()
+    });
+    assert_eq!((many(&path_b), joined.unfinished), (2500, false));
+    assert!(joined.received >= 2500);
+    assert_eq!(b.loading(), None);
+    assert!(shown.is_sorted() && shown.first() < shown.last(), "{shown:?}");
+    // What came is not sent back.
+    assert!(cloud_b.sync_now().unwrap().sent < 50);
+    // And later edits go both ways as before.
+    add_record(&path_a, "Groceries");
+    add_record(&path_b, "Taxi");
+    wait_for("later edits", || {
+        categories(&path_a) == ["Groceries", "Taxi"] && categories(&path_b) == ["Groceries", "Taxi"]
+    });
+}
+
+/// A device of an earlier build skips packed pages, so none may bring it
+/// something new.
+#[test]
+fn a_third_device_gets_everything_one_by_one() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("third");
+    let third = relay.aside();
+    add_record(&path_a, "Before");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    wait_for("the first upload", || cloud_a.status().sent > 0);
+    let (first, place) = entities(&third, 0);
+    assert_eq!(packed(&first), 0);
+    assert!(single(&first) > 0);
+
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    let code = cloud_a.open_pairing().unwrap().code;
+    assert!(!cloud_b.join(&code, false).unwrap().unfinished);
+    assert_eq!(categories(&path_b), ["Before"]);
+    add_record(&path_a, "After");
+    wait_for("the edit on B", || categories(&path_b) == ["After", "Before"]);
+    // From A: the ledger for B in one page, and the new record by itself.
+    let from_a: Vec<String> = third
+        .pull("", place, 500, 0)
+        .unwrap()
+        .changes
+        .into_iter()
+        .filter(|item| item.author == a.device_id())
+        .map(|item| item.entity)
+        .collect();
+    assert_eq!((packed(&from_a), single(&from_a)), (1, 1), "{from_a:?}");
+}
+
+/// A newcomer of an earlier build does not say that it reads packed pages.
+#[test]
+fn an_earlier_build_joins_and_gets_single_changes() {
+    use sha2::{Digest, Sha256};
+    let relay = Relay::start();
+    let (path_a, a, _, _b) = grouped_and_new("earlier");
+    add_record(&path_a, "Groceries");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    // Alone in the account, A sends its first upload packed.
+    wait_for("the first upload", || cloud_a.status().sent > 0);
+    let old = relay.aside();
+    let account = old.account().unwrap().account_id;
+    let salt = &Sha256::digest(format!("ledgera-relay-pair\0{account}").as_bytes())[..16];
+    let key = crypto::pairing_key(&cloud_a.open_pairing().unwrap().code, salt, true).unwrap();
+    let request = serde_json::json!({
+        "t": "pair-request",
+        "name": "Old",
+        "ledgers": true,
+        "proof": crypto::pairing_proof_tls(&key, "dev-aside", "ledgera-relay", &account),
+    });
+    let (before, place) = entities(&old, 0);
+    assert_eq!(single(&before), 0, "{before:?}");
+    old.send_message("*", &request.to_string()).unwrap();
+    wait_for("the ledger", || single(&entities(&old, place).0) > 0);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(packed(&entities(&old, place).0), 0);
+}
+
+#[test]
+fn a_cancelled_load_leaves_everything_as_it_was() {
+    for replace in [false, true] {
+        let relay = Relay::start();
+        let (path_a, a, path_b, b) = grouped_and_new(&format!("cancel-{replace}"));
+        add_many(&path_a, 2500);
+        add_record(&path_b, "Own");
+        let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+        let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+        let code = cloud_a.open_pairing().unwrap().code;
+        let error = std::thread::scope(|scope| {
+            let join = scope.spawn(|| cloud_b.join(&code, replace).unwrap_err());
+            while !join.is_finished() && b.loading().is_none() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            b.cancel_load();
+            join.join().unwrap()
+        });
+        assert_eq!(error.code, ErrorCode::LoadCancelled, "{error}");
+        assert_eq!((many(&path_b), categories(&path_b)), (0, vec!["Own".to_owned()]));
+        assert!(b.host_link().group_key().is_none() && cloud_b.status().needs_pairing);
+
+        // The person changes their mind.
+        let code = cloud_a.open_pairing().unwrap().code;
+        assert!(!cloud_b.join(&code, replace).unwrap().unfinished);
+        wait_for("the ledger", || many(&path_b) == 2500);
+        assert_eq!(categories(&path_b).len(), usize::from(!replace));
+    }
+}
+
+/// All packed pages may wait on the relay already and come in one answer: that
+/// is a load like any other, with its percent.
+#[test]
+fn a_load_that_comes_in_one_answer_shows_its_percent() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("one-answer");
+    add_many(&path_a, 2500);
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    wait_for("the first upload", || cloud_a.status().sent > 2500);
+    let (gate_url, gate) = gated(&relay, "POST /v1/messages ");
+    // B begins to read only when all of it is there.
+    gate.held.store(true, SeqCst);
+    let cloud_b = RelayService::start(b.host_link(), &gate_url, &relay.sign_in(&b)).unwrap();
+    let code = cloud_a.open_pairing().unwrap().code;
+    let before = cloud_a.status().sent;
+    let mut percents = std::collections::BTreeSet::new();
+    std::thread::scope(|scope| {
+        let join = scope.spawn(|| cloud_b.join(&code, false).unwrap());
+        wait_for("the second upload", || cloud_a.status().sent >= before + 2500);
+        gate.held.store(false, SeqCst);
+        while !join.is_finished() {
+            percents.extend(b.loading().flatten());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!join.join().unwrap().unfinished);
+    });
+    assert_eq!(many(&path_b), 2500);
+    assert!(percents.len() > 5, "{percents:?}");
+}
+
+/// The host goes away in the middle: nothing half-loaded stays on the screen,
+/// and the ledger arrives when the host is back.
+#[test]
+fn a_load_that_breaks_off_goes_on_by_itself() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("breaks");
+    add_many(&path_a, 2500);
+    let (gate_url, gate) = gated(&relay, "POST /v1/changes ");
+    let token_a = relay.sign_in(&a);
+    let cloud_a = RelayService::start(a.host_link(), &gate_url, &token_a).unwrap();
+    wait_for("the first upload", || cloud_a.status().sent > 2500);
+    let token_b = relay.sign_in(&b);
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &token_b).unwrap();
+    let code = cloud_a.open_pairing().unwrap().code;
+    gate.held.store(true, SeqCst);
+    std::thread::scope(|scope| {
+        let join = scope.spawn(|| cloud_b.join(&code, false).unwrap());
+        // The relay has the first page, and A does not hear of it.
+        wait_for("the first page on B", || {
+            b.loading().flatten().is_some_and(|percent| percent > 0)
+        });
+        assert_eq!(many(&path_b), 0);
+        // B's service ends, as when the app is closed.
+        cloud_b.stop();
+        assert!(join.join().unwrap().unfinished);
+    });
+    assert_eq!(many(&path_b), 0);
+    let _again = RelayService::start(b.host_link(), &relay.url, &token_b).unwrap();
+    gate.held.store(false, SeqCst);
+    wait_for("the rest", || many(&path_b) == 2500);
+}

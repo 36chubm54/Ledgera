@@ -294,8 +294,9 @@ not page by page:
   the screens: nothing under way, size unknown, or percent.
 
 `cargo run --release -p ledgera_engine_sync --example first_sync -- 5000`
-measures it on made-up data. Pages of the cloud feed are still applied one by
-one.
+measures it on made-up data. The first load through the cloud is packed and
+written the same way ("The first load" in `sync-relay.md`); `--example
+first_cloud_sync -- 5000 60 20` measures it over a line of 60 ms and 20 Mbit/s.
 
 ## Taking pages and ending an exchange
 
