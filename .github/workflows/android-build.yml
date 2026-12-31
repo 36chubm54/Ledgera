@@ -1,0 +1,97 @@
+name: Android Build
+
+# APKs of the Android client, built the way they are released: from the released engine, unsigned.
+# The key of released builds stays with its owner and is never here, so nothing this workflow makes
+# can be installed before it is signed. It publishes nothing.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v3.0.0-beta.2
+      - claude/project-thread-a5kmyi
+    paths:
+      - "kotlin/ledgera-android/**"
+      - "kotlin/ledgera-ui/build.gradle.kts"
+      - "kotlin/ledgera-ui/src/commonMain/**"
+      - "kotlin/ledgera-ui/src/jvmShared/**"
+      - "kotlin/ledgera-ui/src/androidMain/**"
+      - "rust/ledgera_engine/**"
+      - "gradle/**"
+      - ".github/workflows/android-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust/ledgera_engine
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # The default cache is a proprietary component with its own terms.
+          cache-provider: basic
+          gradle-version: "9.9.4"
+
+      # The versions are those of the build itself.
+      - name: Install the Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          version() { sed -n "s/^$1 = \"\(.*\)\"$/\1/p" gradle/libs.versions.toml; }
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$manager" --licenses > /dev/null
+          "$manager" --install "platforms;android-$(version android-compileSdk)" "ndk;$(version android-ndk)" > /dev/null
+
+      # One APK for phones, one for emulators.
+      - name: Build the APKs
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p apks
+          version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' kotlin/ledgera-android/app/build.gradle.kts)"
+          built=kotlin/ledgera-android/app/build/outputs/apk/release/app-release-unsigned.apk
+          for abi in arm64-v8a x86_64; do
+            rm -f "$built"
+            if ! ./gradlew -p kotlin/ledgera-android :app:assembleRelease "-Pledgera.abis=$abi" 2>&1 | tee build.log; then
+              # Shown on the run's page, without opening the log.
+              grep -E '^(e: |error(\[|:))|FAILED$' build.log | head -60 | paste -sd'~' | sed 's/~/%0A/g; s/^/::error::/'
+              exit 1
+            fi
+            unzip -l "$built" | grep -q "lib/$abi/libledgera_engine.so" || { echo "::error::No engine for $abi in the APK"; exit 1; }
+            cp "$built" "apks/ledgera-$version-$abi-unsigned.apk"
+          done
+          (cd apks && sha256sum ./*.apk | tee SHA256SUMS)
+
+      - name: Upload the APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ledgera-android-unsigned-${{ github.run_number }}
+          path: apks/
+          if-no-files-found: error
+          retention-days: 30
