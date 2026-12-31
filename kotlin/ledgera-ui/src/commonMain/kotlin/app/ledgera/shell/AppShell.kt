@@ -12,7 +12,6 @@ import app.ledgera.theme.LedgeraMotion
 import app.ledgera.ui.shrinkToFit
 import app.ledgera.ui.PhonePage
 import app.ledgera.ui.LocalPhonePage
-import app.ledgera.ui.CreateButtonSize
 import app.ledgera.ui.LocalViewOnly
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
@@ -620,8 +619,6 @@ fun AppShell(
         message = toastNotice ?: toastError,
         isError = toastNotice == null,
         modifier = modifier.fillMaxSize(),
-        bottomBar = (if (sectionBar == SectionBar.Bottom && selectedSection != DesktopSection.Settings) SectionBottomBarHeight else 0.dp) +
-            if (phonePage.hasCreateButton) CreateButtonSize else 0.dp,
         onDismiss = {
             if (startupNotice != null) {
                 onStartupNoticeShown()
