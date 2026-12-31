@@ -309,8 +309,11 @@ not page by page:
   The waiting call fails with `load_cancelled`. When the person has made an
   entry meanwhile, putting the copy back would lose it: the device stays in the
   group then, with the load `unfinished`. The same copy is put back when
-  entering the group fails half-way. The device that gave its ledger still
-  lists this one as paired.
+  entering the group fails half-way.
+  The device then sends a signed `POST /v1/left` with the key of the group it
+  has just been in, and the host takes it off its list. It is not sent when the
+  device was in that group before. The host goes on listing it when it cannot be
+  reached at that moment or its build does not know the request.
   From before the group is entered until the load is over, the device holds the
   lock of this peer, so an announcement heard meanwhile cannot begin the same
   load in the background. "Cancel" also stops the load whose percent is on the

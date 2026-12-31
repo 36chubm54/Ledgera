@@ -328,13 +328,63 @@ fn a_stopped_replacement_gives_the_old_ledger_back() {
         assert_eq!(phone.loading(), None);
         assert_eq!(phone.status().last_error, None);
         assert!(!std::path::Path::new(&format!("{mine}.before-join")).exists());
+        // The other device does not list one that never came.
+        assert_eq!(laptop.peers().unwrap(), []);
+        assert_eq!(laptop.status().last_error, None);
 
         // The next try is not stopped by the old press.
         let code = laptop.open_pairing().unwrap().code;
         let joined = phone.join_replacing(&address, &code).unwrap();
         assert!(!joined.unfinished);
         assert_eq!(count(&mine, "tags"), TAGS);
+        assert_eq!(laptop.peers().unwrap().len(), 1);
+
+        // It is in this group already: a stop takes back only the second try.
+        let code = laptop.open_pairing().unwrap().code;
+        Connection::open(&mine).unwrap().execute("UPDATE sync_peers SET cursor = 0", []).unwrap();
+        let again = stopped_at(&phone, at, || phone.join_replacing(&address, &code)).unwrap_err();
+        assert_eq!(again.code, ErrorCode::LoadCancelled);
+        assert_eq!(laptop.peers().unwrap().len(), 1);
     }
+}
+
+/// The host heard the device in between and reads from it when it is stopped.
+#[test]
+fn a_host_that_reads_from_a_stopped_device_forgets_it_too() {
+    let (mine, theirs) = (ledger("forget-a"), full_ledger("forget-b"));
+    let (phone, laptop) = (service(&mine, "Phone"), service(&theirs, "Laptop"));
+    phone.open_pairing().unwrap();
+    phone.close_pairing();
+    let address = format!("127.0.0.1:{}", laptop.port());
+    let code = laptop.open_pairing().unwrap().code;
+    let done = AtomicBool::new(false);
+    let error = thread::scope(|scope| {
+        let running = scope.spawn(|| phone.join_replacing(&address, &code));
+        while phone.loading().flatten().is_none_or(|percent| percent < 1) {
+            assert!(!running.is_finished());
+            thread::sleep(Duration::from_micros(200));
+        }
+        scope.spawn(|| {
+            while !done.load(Ordering::SeqCst) {
+                laptop.hear(phone.announcement(), "127.0.0.1");
+                thread::sleep(Duration::from_millis(3));
+            }
+        });
+        thread::sleep(Duration::from_millis(30));
+        phone.cancel_load();
+        let result = running.join().unwrap();
+        thread::sleep(Duration::from_millis(300));
+        done.store(true, Ordering::SeqCst);
+        result
+    })
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::LoadCancelled);
+    while laptop.status().syncing {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(laptop.background_exchanges() > 0);
+    assert_eq!(laptop.peers().unwrap(), []);
+    assert_eq!(laptop.status().last_error, None);
 }
 
 #[test]

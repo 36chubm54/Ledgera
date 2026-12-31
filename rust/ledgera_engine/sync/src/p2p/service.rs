@@ -63,6 +63,8 @@ fn own_address() -> SyncError {
 /// Discovery hears a peer every 30 s; don't pull from the same peer more often than this.
 const BACKGROUND_PULL_INTERVAL: Duration = Duration::from_secs(5);
 const NEARBY_TTL: Duration = Duration::from_secs(120);
+/// "Cancel" does not wait longer than this for the host to hear of it.
+const LEFT_PATIENCE: Duration = Duration::from_secs(3);
 /// Devices of strangers kept in the list of nearby ones: their announcements
 /// are not signed, so anyone on the network can invent any number of them.
 const MAX_NEARBY_STRANGERS: usize = 64;
@@ -772,6 +774,13 @@ impl Shared {
                 }
                 (200, json!({"ok": true}))
             }
+            ("POST", "/v1/left") => match self.authorized(request) {
+                Ok((peer, _)) => match self.forget_left(&peer) {
+                    Ok(()) => (200, json!({"ok": true})),
+                    Err(error) => self.refusal(error),
+                },
+                Err(answer) => answer,
+            },
             ("GET", "/v1/push") => {
                 let (peer, _) = match self.authorized(request) {
                     Ok(signed) => signed,
@@ -791,6 +800,27 @@ impl Shared {
             }
             _ => (404, json!({"error": "not found"})),
         }
+    }
+
+    /// The peer stopped its first load and is out of the group again. It says
+    /// so only for itself, and only a device of the group can say it.
+    fn forget_left(&self, peer: &str) -> P2pResult<()> {
+        // An exchange with it that still runs would write it down once more.
+        let peer_lock = self.peer_lock(peer);
+        let _peer = lock(&peer_lock);
+        {
+            let _guard = lock(&self.sync_lock);
+            SyncEngine::attach(&self.db_path)?.forget_peer(peer)?;
+        }
+        lock(&self.pins).remove(peer);
+        lock(&self.seen_heads).remove(peer);
+        lock(&self.backoff).remove(peer);
+        lock(&self.outbound).remove(peer);
+        lock(&self.inbound).remove(peer);
+        self.drop_stage(peer);
+        // Asked in between, it answered as a device of its old group.
+        lock(&self.last_error).take_if(|error| error.code == ErrorCode::KeyChanged);
+        Ok(())
     }
 
     /// Takes a join back: the ledger and its group are what they were.
@@ -1276,7 +1306,14 @@ impl Shared {
                 let leads_here = result
                     .as_ref()
                     .is_err_and(|error| error.code == ErrorCode::SelfAddress);
-                if !(leads_here || probe && result.is_err()) {
+                // It has left meanwhile (see `forget_left`).
+                let left = result
+                    .as_ref()
+                    .is_err_and(|error| error.code == ErrorCode::KeyChanged)
+                    && shared
+                        .read(|engine| engine.knows_peer(&device_id))
+                        .is_ok_and(|known| !known);
+                if !(leads_here || left || probe && result.is_err()) {
                     shared.set_error(result.err());
                 }
             });
@@ -2027,8 +2064,19 @@ impl P2pService {
             // An entry typed in meanwhile would be lost: the device stays in
             // the group then, with its load unfinished.
             if SyncEngine::attach(&self.shared.db_path)?.last_edit() == edits {
+                // The host goes on listing a device that was in its group before.
+                let joined = (key.as_ref() != Some(&answer.group_key)).then(|| {
+                    PeerClient::new(address, &self.shared.device_id, self.shared.keys())
+                        .for_ledger(self.shared.group.ledger())
+                        .with_cert(self.shared.pin(&answer.device_id))
+                        .with_patience(LEFT_PATIENCE)
+                });
                 self.shared.go_back(&held, copy, key)?;
                 drop(held);
+                if let Some(joined) = joined {
+                    // Out of reach, the host keeps it in the list.
+                    let _ = joined.left();
+                }
                 self.group_changed();
                 return Err(loading::cancelled());
             }

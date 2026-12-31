@@ -214,6 +214,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- A device that cancelled its first load stayed among the paired devices of the one that gave the ledger, sometimes with a message that it had changed the sync key.
 - The form of an operation names the categories of the program ("Комиссия", "Обязательные") in the language of the app, as the journal does. It showed "Commission".
 - "Add transfer" with a single wallet says that two active wallets are needed. It stood disabled without a word, and the shortcut opened a form that could not be saved.
 - Android: "Protect the ledger" speaks of the device and its apps. It told of disks, an SSD and "your account", which is about a computer.
