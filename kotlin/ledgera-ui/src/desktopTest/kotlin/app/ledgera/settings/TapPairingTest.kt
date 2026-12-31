@@ -18,6 +18,7 @@ import app.ledgera.model.SyncStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -44,6 +45,7 @@ class TapPairingTest {
         pollIntervalMillis = null,
         askIntervalMillis = null,
         storeDispatcher = Dispatchers.Unconfined,
+        searchRetryMillis = 20,
     )
 
     private fun searching() = viewModel().also { it.beginSearch() }
@@ -83,6 +85,33 @@ class TapPairingTest {
         val vm = viewModel(broken)
         vm.beginSearch()
         assertTrue(vm.state.value.searching)
+    }
+
+    @Test
+    fun aSearchThatCouldNotStartIsTriedAgain() = runBlocking {
+        engine.startError = IllegalStateException("database is locked")
+        val vm = searching()
+        assertFalse(vm.state.value.searching)
+        assertNotNull(vm.state.value.error)
+        engine.startError = null
+        val found = withTimeout(5_000) { vm.state.first { it.searching && it.error == null } }
+        assertNotNull(found.status)
+        assertEquals(1, engine.lookedAround)
+    }
+
+    @Test
+    fun aSearchThatCouldNotStartEndsWithThePage() = runBlocking {
+        engine.startError = IllegalStateException("database is locked")
+        val vm = searching()
+        vm.endSearch()
+        engine.startError = null
+        delay(200)
+        assertFalse(engine.running)
+
+        // Back on the page: it runs, and the old error is gone.
+        vm.beginSearch()
+        assertTrue(vm.state.value.searching)
+        assertNull(vm.state.value.error)
     }
 
     @Test
@@ -355,6 +384,7 @@ private class LeftGroup : CloudSyncListener {
 private class AskEngine : LocalSyncEngine {
     var running = false
     var starts = 0
+    @Volatile var startError: Throwable? = null
     var lookedAround = 0
     var look = SyncAskLook("d2", "Laptop", SyncAskWant.TAKE, canMerge = true)
     var lookError: Throwable? = null
@@ -378,6 +408,7 @@ private class AskEngine : LocalSyncEngine {
     )
 
     override suspend fun startSync(request: SyncStartRequest): SyncStatus {
+        startError?.let { throw it }
         starts++
         running = true
         return status()

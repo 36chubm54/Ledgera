@@ -339,7 +339,8 @@ private fun progressButtonColors(working: Boolean) = if (working) {
 
 @Composable
 private fun UnfinishedLoadRow(load: UnfinishedLoad, state: SyncUiState, onRetry: () -> Unit) {
-    LText(
+    // On its way again: the button says how far it is.
+    if (state.loading == null) LText(
         if (load.gives) {
             "Your ledger has not reached ${load.name}: the connection broke. Keep both devices on."
         } else {
