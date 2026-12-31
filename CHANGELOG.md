@@ -203,6 +203,7 @@ This project adheres to Semantic Versioning.
 
 - Analytics: the amounts of the chosen day or month stand under the cashflow chart. They stood over it, where the tallest bars ran into them. On a phone and a tablet the hint gives its place to them.
 - Journal, payments, budgets, settings lines and the circles of colors and icons darken in their own shape under a finger or a mouse, not as a rectangle over the rounded corners.
+- Android: under an open debt on a phone the whole payment opens its operation, not only the words "Show operation".
 - Android: the "+" button of a phone appears and leaves with its whole shadow, without a rectangle around it.
 - Kotlin clients: an empty ledger no longer shows tall empty cards, and "Assets" says what to add. "Debt / Loan" and the period of a template are chosen with the same chips as "Income / Expense". A new operation and a new transfer start in the amount, and the cursor of a filled field stands after its text. Settings show a wallet in another currency with its own balance first. The room under the wallet buttons, around "Set" and between the themes is even.
 - Android: the section of the mandatory payments has one name on phones and tablets, "Refresh assets" is in the menu of the Dashboard, and long titles take two lines with large text instead of being cut.

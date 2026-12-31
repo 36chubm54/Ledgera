@@ -1,5 +1,7 @@
 package app.ledgera.debts
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.FilterChip
 import app.ledgera.ui.shortWhen
 import app.ledgera.ui.LedgerTextField
@@ -187,10 +189,11 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
                     modifier = paneModifier,
                     openDebtId = openDebtId?.takeIf { phone && it == state.selectedDebtId },
                     details = { debt ->
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action)) { actions() }
+                        val inset = Modifier.padding(horizontal = PaymentInset)
+                        FlowRow(inset, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action)) { actions() }
                         if (state.selectedHistory.isEmpty()) {
                             // Not known yet while the payments are being read.
-                            if (!state.loading) Caption("No payments registered for ${debt.contactName}")
+                            if (!state.loading) Box(inset) { Caption("No payments registered for ${debt.contactName}") }
                         }
                         state.selectedHistory.forEach { payment ->
                             PaymentRow(payment, debt.currency, onOpenRecord, onDelete = { viewModel.requestDeletePayment(payment) }, inDebt = true)
@@ -390,7 +393,8 @@ private fun DebtRow(
         }
         if (details != null) {
             Column(
-                Modifier.fillMaxWidth().padding(LedgeraSpacing.md),
+                // The rest of the inset is inside of the payments, for the shape that darkens under a finger.
+                Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.md - PaymentInset, vertical = LedgeraSpacing.md),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
             ) { details(debt) }
         }
@@ -455,22 +459,29 @@ private fun DebtHistoryCard(
     }
 }
 
+private val PaymentInset = LedgeraSpacing.sm
+
 @Composable
-private fun PaymentRow(
+internal fun PaymentRow(
     payment: DebtPaymentItem,
     currency: String,
     onOpenRecord: (String) -> Unit,
     onDelete: () -> Unit,
-    /** Under its debt, which already gives it a card. */
+    /** Under its debt on a phone, which already gives it a card. All of it opens the operation: a finger misses the link. */
     inDebt: Boolean = false,
 ) {
     val localization = LocalAppLocalization.current
+    val showOperation = localization.text("Show operation")
+    val open = payment.recordKey?.takeIf { inDebt }?.let { key ->
+        Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = showOperation, role = Role.Button) { onOpenRecord(key) }
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         AdaptiveRow(
-            if (inDebt) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().padding(LedgeraSpacing.md),
+            Modifier.fillMaxWidth().then(open ?: Modifier)
+                .then(if (inDebt) Modifier.padding(horizontal = PaymentInset, vertical = LedgeraSpacing.xs) else Modifier.padding(LedgeraSpacing.md)),
             spacing = LedgeraSpacing.md,
             minLeadingWidth = 96.dp,
             leading = {
@@ -486,7 +497,7 @@ private fun PaymentRow(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     payment.recordKey?.let { key ->
-                        LinkText(localization.text("Show operation"), onClick = { onOpenRecord(key) })
+                        LinkText(showOperation, onClick = { onOpenRecord(key) })
                     }
                 }
             },

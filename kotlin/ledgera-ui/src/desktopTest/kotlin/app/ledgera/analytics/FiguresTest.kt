@@ -1,5 +1,7 @@
 package app.ledgera.analytics
 
+import app.ledgera.model.DebtPaymentItem
+import app.ledgera.debts.PaymentRow
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -124,6 +126,25 @@ class FiguresTest {
             click(nodes().first { text(it).orEmpty().startsWith("Small") }.boundsInRoot.center)
             assertEquals(part, opened.last())
             assertTrue(texts().none { it.startsWith("Small") }, "the dialog is closed")
+        }
+    }
+
+    @Test
+    fun aPaymentUnderItsDebtOpensItsOperationFromAnyPlace() {
+        val shown = mutableListOf<String>()
+        var deleted = 0
+        val payment = DebtPaymentItem(1, 1, 1, "Loan payment", money("7000.00"), isWriteOff = false, "2026-04-10", recordKey = "key")
+        screen({ PaymentRow(payment, "KZT", { shown += it }, { deleted++ }, inDebt = true) }) {
+            click(nodes().first { text(it).orEmpty().endsWith(" KZT") }.boundsInRoot.center)
+            click(node("Loan payment").boundsInRoot.center)
+            click(node("Show operation").boundsInRoot.center)
+            assertEquals(listOf("key", "key", "key"), shown)
+            click(node("Delete").boundsInRoot.center)
+            assertEquals(3 to 1, shown.size to deleted)
+        }
+        screen({ PaymentRow(payment.copy(recordKey = null), "KZT", { shown += it }, {}, inDebt = true) }) {
+            click(node("Loan payment").boundsInRoot.center)
+            assertEquals(3, shown.size, "a write-off has no operation")
         }
     }
 
