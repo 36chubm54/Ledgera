@@ -1490,9 +1490,6 @@ private fun String.toStorageDate(): String =
 private fun String.toDisplayDate(): String =
     DateValidation.formatYmdToDmy(this).ifBlank { trim() }
 
-private fun isTransferCommissionMarker(note: String): Boolean =
-    Regex("""^\[transfer:\d+\]$""").matches(note.trim())
-
 private enum class OperationsFileFormat {
     Csv,
     Xlsx,

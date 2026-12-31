@@ -1,5 +1,6 @@
 package app.ledgera.reports
 
+import app.ledgera.operations.shownNote
 import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.PeriodAndWallet
 import app.ledgera.theme.LocalPhoneLayout
@@ -410,7 +411,7 @@ internal fun ReportOperationsTable(result: app.ledgera.model.ReportResult, tagCo
                                     ReportTableCell(DateValidation.formatForDisplay(row.date), dateWidth)
                                     ReportTableCell(localization.text(row.typeLabel), typeWidth)
                                     ReportTableCell(row.category.systemDisplayName(), categoryWidth)
-                                    ReportTableCell(row.note.ifBlank { "-" }, noteWidth)
+                                    ReportTableCell(shownNote(row.note).ifBlank { "-" }, noteWidth)
                                     ReportTagChips(row.tagsText, tagColors, Modifier.width(tagsWidth))
                                     ReportTableCell(
                                         ratedAmount(amount, currentMode && row.incomplete, ::reportSignedAmount),
