@@ -17,11 +17,14 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import app.ledgera.localization.AppLocalization
 import app.ledgera.settings.BackgroundWork
+import app.ledgera.settings.NotificationsQuestion
 import app.ledgera.shell.KnownNotices
 import app.ledgera.shell.OpenLedger
 import app.ledgera.shell.TrayNotice
@@ -134,18 +137,15 @@ internal class AndroidBackground(
         manager.notify(notice.title, 0, notification)
     }
 
-    /** The system asks once whether to allow notifications; before Android 13 it has no such question. */
+    /** Asks once whether to show notifications; also after an update, when they were never turned on. */
     @Composable
-    fun FirstQuestion() {
-        val ask = rememberLauncherForActivityResult(RequestPermission()) { schedule() }
-        LaunchedEffect(Unit) {
-            if (settings.notificationsOffered || settings.notifications) return@LaunchedEffect
+    fun FirstQuestion(work: BackgroundWork) {
+        var open by remember { mutableStateOf(!settings.notificationsOffered && !settings.notifications) }
+        if (!open) return
+        NotificationsQuestion { allow ->
             settings.notificationsOffered = true
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
-            // Refused, they stay off: the permission of the system counts as well.
-            settings.notifications = true
-            settings.setFlag("notifications_asked", true)
-            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+            open = false
+            if (allow) work.onNotificationsChange(true)
         }
     }
 

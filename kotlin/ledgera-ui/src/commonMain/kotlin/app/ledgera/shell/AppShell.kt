@@ -749,7 +749,7 @@ fun AppShell(
                     else -> selectedSection
                 }
                 val sectionTransition = rememberPlaceTransitionState(shownSection)
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize(), color = Ledgera.colors.page) {
                 Column(Modifier.fillMaxSize()) {
                     if (sectionBar != SectionBar.Side) {
                         if (settings) {

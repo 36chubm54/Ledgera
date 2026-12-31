@@ -19,7 +19,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +42,7 @@ import app.ledgera.ui.Caption
 import app.ledgera.ui.DestructiveButton
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgerDateField
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletSelector
 import app.ledgera.ui.dialogWidth

@@ -2,6 +2,7 @@ package app.ledgera.dashboard
 
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import app.ledgera.ui.OutlinedButton
 import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -80,7 +81,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

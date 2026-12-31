@@ -1,5 +1,6 @@
 package app.ledgera.budget
 
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.shortWhen
 import app.ledgera.ui.LedgerTextField
 import app.ledgera.theme.LocalPhoneLayout
@@ -44,7 +45,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

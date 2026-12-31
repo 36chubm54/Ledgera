@@ -48,6 +48,7 @@ import app.ledgera.shell.LedgerBusyDialog
 import app.ledgera.shell.SectionBar
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.ui.LaunchSplash
 import app.ledgera.shell.DesktopSection
@@ -76,7 +77,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
         // The theme of the app may differ from that of the system.
         ContrastingSystemBars()
         // The surface also lies under the system bars; the content keeps clear of them.
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize(), color = Ledgera.colors.page) {
             // Until the texts are there nothing is said in the wrong language.
             val loaded = catalogs ?: return@Surface
             CompositionLocalProvider(
@@ -217,7 +218,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                             notice = "Initial setup saved"
                         }
                     }
-                    app.background.FirstQuestion()
+                    app.background.FirstQuestion(backgroundWork)
                     LedgerBusyDialog(activity)
                 }
             }

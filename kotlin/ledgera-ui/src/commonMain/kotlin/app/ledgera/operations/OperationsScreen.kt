@@ -4,6 +4,7 @@ import app.ledgera.ui.LedgerTextField
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.ledgera.ui.AdaptiveRow
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.shrinkToFit
 import app.ledgera.ui.DestructiveTextButton
 import app.ledgera.ui.FormProblem
@@ -81,7 +82,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.foundation.interaction.DragInteraction

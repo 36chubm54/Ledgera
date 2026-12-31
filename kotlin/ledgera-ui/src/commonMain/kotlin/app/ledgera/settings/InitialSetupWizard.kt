@@ -36,7 +36,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +73,7 @@ import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgeraCard
 import app.ledgera.ui.LocalFormSideShown
 import app.ledgera.ui.LocalTouchHints
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.dialogWidth
 import kotlinx.coroutines.launch
 

@@ -84,7 +84,7 @@ class LedgeraThemesTest {
             "warning" to colors.warning,
             "muted" to colors.muted,
         )
-        return listOf("row" to colors.row, "marked row" to colors.rowMarked).flatMap { (name, row) ->
+        return listOf("page" to colors.page, "row" to colors.row, "marked row" to colors.rowMarked).flatMap { (name, row) ->
             texts.map { (text, color) -> "$text/$name" to (color to row) }
         }.toMap()
     }
@@ -98,6 +98,26 @@ class LedgeraThemesTest {
                 val card = palette.material.surfaceContainerHighest
                 assertTrue(contrast(palette.ledgera.row, card) >= 1.25, "${theme.id} dark row")
                 assertTrue(contrast(card, palette.material.background) >= 1.2, "${theme.id} dark card")
+            }
+        }
+    }
+
+    /** Light pages used to differ from their cards by 1.03 to 1. */
+    @Test
+    fun cardsStandOutFromTheLightPage() {
+        LedgeraThemes.all.forEach { theme ->
+            assertTrue(contrast(theme.light.ledgera.page, theme.light.material.surfaceContainerHighest) >= 1.15, theme.id)
+        }
+    }
+
+    /** WCAG asks 3 to 1 for the border that shows where to press. */
+    @Test
+    fun outlinedButtonsAreSeenWhereverTheyLie() {
+        LedgeraThemes.all.forEach { theme ->
+            listOf(theme.light, theme.dark, theme.dark.withTrueBlack()).forEach { palette ->
+                val scheme = palette.material
+                listOf(palette.ledgera.page, palette.ledgera.row, scheme.surface, scheme.surfaceContainerHigh, scheme.surfaceContainerHighest)
+                    .forEach { assertTrue(contrast(scheme.outline, it) >= 3.0, "${theme.id} outline") }
             }
         }
     }

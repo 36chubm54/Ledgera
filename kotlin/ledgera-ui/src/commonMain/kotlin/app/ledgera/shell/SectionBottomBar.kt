@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import app.ledgera.resources.ic_sections
 import app.ledgera.resources.ic_sections_selected
+import app.ledgera.theme.Ledgera
 import app.ledgera.ui.PageAction
 import app.ledgera.ui.PageActionItems
 import app.ledgera.localization.LocalAppLocalization
@@ -116,8 +117,8 @@ internal fun SectionBottomBar(
     Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         NavigationBar(
-            // The same surface as the strip under the system buttons below the bar.
-            containerColor = MaterialTheme.colorScheme.surface,
+            // The same color as the strip under the system buttons below the bar.
+            containerColor = Ledgera.colors.page,
             tonalElevation = 0.dp,
             windowInsets = WindowInsets(0, 0, 0, 0),
         ) {
