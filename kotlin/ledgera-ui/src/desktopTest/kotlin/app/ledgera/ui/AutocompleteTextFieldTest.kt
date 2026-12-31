@@ -22,6 +22,14 @@ class AutocompleteTextFieldTest {
     }
 
     @Test
+    fun aWordTypedInFullIsNotSuggestedAgain() {
+        fun offered(value: String) = autocompleteSuggestions(value, listOf("Rent", "Food", "Food delivery"), 6, false)
+        assertEquals(emptyList(), offered("Rent"))
+        assertEquals(listOf("Rent"), offered("rent"), "another case is another category")
+        assertEquals(listOf("Food", "Food delivery"), offered("Food"))
+    }
+
+    @Test
     fun enterAcceptsOnlyAHighlightedSuggestion() {
         val suggestions = listOf("Seafood", "Food court")
 

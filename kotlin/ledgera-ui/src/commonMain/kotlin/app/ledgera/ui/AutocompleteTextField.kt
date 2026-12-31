@@ -97,7 +97,7 @@ fun AutocompleteTextField(
                     } else {
                         when (event.key) {
                             Key.Escape -> {
-                                if (!expanded) return@onPreviewKeyEvent false
+                                if (!expanded || filteredSuggestions.isEmpty()) return@onPreviewKeyEvent false
                                 expanded = false
                                 true
                             }
@@ -195,7 +195,7 @@ fun TagAutocompleteField(
                     } else {
                         when (event.key) {
                             Key.Escape -> {
-                                if (!expanded) return@onPreviewKeyEvent false
+                                if (!expanded || filteredSuggestions.isEmpty()) return@onPreviewKeyEvent false
                                 expanded = false
                                 true
                             }
@@ -340,6 +340,7 @@ private fun TagColorChoice(color: String, palette: List<String>, selected: Boole
     }
 }
 
+/** What the menu under a field offers. A single one that is typed already would only cover the next field. */
 internal fun autocompleteSuggestions(
     value: String,
     suggestions: List<String>,
@@ -360,6 +361,8 @@ internal fun autocompleteSuggestions(
         }
         .take(maxSuggestions.coerceAtLeast(1))
         .toList()
+        .takeUnless { it.singleOrNull() == query }
+        .orEmpty()
 }
 
 private fun currentTagToken(value: String): String =
