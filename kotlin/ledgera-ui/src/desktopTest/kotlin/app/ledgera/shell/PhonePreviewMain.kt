@@ -96,11 +96,18 @@ fun main(args: Array<String>) {
                             sectionBar = if (isPhoneWindow(width, height)) SectionBar.Bottom else SectionBar.Side,
                             outOfSight = { true },
                             regionOptions = regions,
+                            onDistributionReserveDaysChange = {},
+                            onLanguageChange = {},
+                            onRegionChange = {},
+                            operationsFileActions = NoOperationsFileActions,
+                            mandatoryFileActions = NoMandatoryFileActions,
+                            reportsFileActions = NoReportsFileActions,
+                            settingsFileActions = NoSettingsFileActions,
                         )
                         if (System.getProperty("preview.setup") != null) {
                             app.ledgera.settings.InitialSetupWizard(
                                 ledger.engine, app.ledgera.localization.regionCurrency(region), language, region, regions, {}, {}, appearance,
-                                { appearance = it }, ledger.sync, app.ledgera.settings.NoSettingsFileActions,
+                                { appearance = it }, ledger.sync, NoSettingsFileActions,
                                 ledger.account, canProtect = true, onCompleted = {},
                             )
                         }

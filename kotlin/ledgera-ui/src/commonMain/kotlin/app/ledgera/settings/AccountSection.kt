@@ -78,7 +78,7 @@ import app.ledgera.validation.currentEpochSeconds
 @Composable
 fun AccountSection(
     viewModel: AccountViewModel,
-    fileActions: SettingsFileActions = NoSettingsFileActions,
+    fileActions: SettingsFileActions,
     /** Asks for the recovery key of the encrypted ledger. */
     protection: ProtectionViewModel? = null,
 ) {

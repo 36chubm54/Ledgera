@@ -23,6 +23,7 @@ import app.ledgera.model.SavedLedger
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
+import app.ledgera.shell.NoSettingsFileActions
 import app.ledgera.ui.inFormScene
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
@@ -491,7 +492,7 @@ class AccountViewModelTest {
             val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
             val vm = viewModel(engine, store, FakeHost(running = true, key = true))
             vm.start()
-            inFormScene({ AccountSection(vm) }) {
+            inFormScene({ AccountSection(vm, NoSettingsFileActions) }) {
                 assertTrue(shows("Devices of the account"))
                 assertEquals(told, shows("Signing in does not share the ledger by itself"), "$names")
             }

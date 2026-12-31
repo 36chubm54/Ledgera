@@ -79,12 +79,10 @@ import app.ledgera.budget.BudgetViewModel
 import app.ledgera.mandatory.MandatoryFileActions
 import app.ledgera.mandatory.MandatoryScreen
 import app.ledgera.mandatory.MandatoryViewModel
-import app.ledgera.mandatory.NoMandatoryFileActions
 import app.ledgera.mandatory.PendingPaymentsDialog
 import app.ledgera.settings.IncomingAskDialog
 import app.ledgera.operations.OperationsScreen
 import app.ledgera.operations.OperationsFileActions
-import app.ledgera.operations.NoOperationsFileActions
 import app.ledgera.operations.OperationsViewModel
 import app.ledgera.profiles.ProfileDialogs
 import app.ledgera.profiles.ProfileMenu
@@ -92,7 +90,6 @@ import app.ledgera.profiles.ProfilesViewModel
 import app.ledgera.reports.ReportsScreen
 import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
-import app.ledgera.reports.NoReportsFileActions
 import app.ledgera.settings.SettingsScreen
 import app.ledgera.model.AppBuild
 import app.ledgera.settings.SettingsPage
@@ -100,7 +97,6 @@ import app.ledgera.settings.SettingsPageScroll
 import app.ledgera.settings.rememberSettingsPageScroll
 import app.ledgera.settings.BackgroundWork
 import app.ledgera.settings.SettingsFileActions
-import app.ledgera.settings.NoSettingsFileActions
 import app.ledgera.settings.ImportantUpdateDialog
 import app.ledgera.settings.SettingsViewModel
 import app.ledgera.settings.UpdateViewModel
@@ -153,17 +149,18 @@ import org.jetbrains.compose.resources.painterResource
 fun AppShell(
     ledger: OpenLedger,
     appearance: AppearanceSettings = AppearanceSettings(),
-    onAppearanceChange: (AppearanceSettings) -> Unit = {},
+    onAppearanceChange: (AppearanceSettings) -> Unit,
     distributionReserveDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
-    onDistributionReserveDaysChange: (Int) -> Unit = {},
+    onDistributionReserveDaysChange: (Int) -> Unit,
     regionOptions: List<RegionOption> = emptyList(),
-    onLanguageChange: (AppLanguage) -> Unit = {},
-    onRegionChange: (String) -> Unit = {},
+    onLanguageChange: (AppLanguage) -> Unit,
+    onRegionChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    operationsFileActions: OperationsFileActions = NoOperationsFileActions,
-    mandatoryFileActions: MandatoryFileActions = NoMandatoryFileActions,
-    reportsFileActions: ReportsFileActions = NoReportsFileActions,
-    settingsFileActions: SettingsFileActions = NoSettingsFileActions,
+    /** Of the platform. Like the changes below they have no default: left out, the buttons would do nothing. */
+    operationsFileActions: OperationsFileActions,
+    mandatoryFileActions: MandatoryFileActions,
+    reportsFileActions: ReportsFileActions,
+    settingsFileActions: SettingsFileActions,
     shortcutTrace: ShortcutTraceSink = {},
     shortcutRuntime: ShortcutRuntime? = null,
     trayModel: WindowTrayModel? = null,

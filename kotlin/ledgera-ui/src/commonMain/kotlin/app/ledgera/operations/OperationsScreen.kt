@@ -150,11 +150,6 @@ private const val PHONE_ITEMS_BEFORE_JOURNAL = 2
 /** The filters, which begin with the name of the journal. */
 private const val PHONE_JOURNAL_HEADING = 1
 
-object NoOperationsFileActions : OperationsFileActions {
-    override fun openImportPath(onChosen: (path: String) -> Unit) = Unit
-    override fun saveExportPath(onChosen: (SaveTarget) -> Unit) = Unit
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OperationsScreen(
@@ -164,7 +159,7 @@ fun OperationsScreen(
     onOpenDebt: (String, Long?) -> Unit,
     onOpenTemplate: (String, Long?) -> Unit,
     modifier: Modifier = Modifier,
-    fileActions: OperationsFileActions = NoOperationsFileActions,
+    fileActions: OperationsFileActions,
 ) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current

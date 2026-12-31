@@ -149,13 +149,6 @@ interface SettingsFileActions {
 /** Next to the ledger the key would protect nothing. */
 class RecoveryKeyPlaceException : Exception("This folder holds Ledgera's own data. Save the key somewhere else, best not on this device")
 
-object NoSettingsFileActions : SettingsFileActions {
-    override fun openBackupPath(onChosen: (path: String) -> Unit) = Unit
-    override fun saveBackupPath(protectedCopy: Boolean, onChosen: (SaveTarget) -> Unit) = Unit
-    override fun saveRecoveryKey(text: String, onResult: (Result<String>) -> Unit) = Unit
-    override fun copySecret(text: String) = false
-}
-
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
@@ -163,14 +156,14 @@ fun SettingsScreen(
     onPageChange: (SettingsPage) -> Unit,
     pageScroll: SettingsPageScroll,
     appearance: AppearanceSettings = AppearanceSettings(),
-    onAppearanceChange: (AppearanceSettings) -> Unit = {},
+    onAppearanceChange: (AppearanceSettings) -> Unit,
     distributionReserveDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
-    onDistributionReserveDaysChange: (Int) -> Unit = {},
+    onDistributionReserveDaysChange: (Int) -> Unit,
     regionOptions: List<RegionOption> = emptyList(),
-    onLanguageChange: (AppLanguage) -> Unit = {},
-    onRegionChange: (String) -> Unit = {},
+    onLanguageChange: (AppLanguage) -> Unit,
+    onRegionChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    fileActions: SettingsFileActions = NoSettingsFileActions,
+    fileActions: SettingsFileActions,
     syncViewModel: SyncViewModel? = null,
     /** Null where there is no tray to hide to. */
     hideOnClose: Boolean? = null,

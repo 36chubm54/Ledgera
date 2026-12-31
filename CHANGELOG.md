@@ -211,6 +211,9 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Tag color: the window opens on the colors that can be chosen. New tags take colors in palette order and a taken one cannot be pressed, so with 15 tags or more every color in sight did nothing, without a word. Taken colors now come last, faded and explained. The color button also works after the comma that follows a tag, and without a tag it no longer looks as if it could be pressed.
+- "Source code" in About no longer closes the app on a device without a browser.
+- A platform that leaves out a file, clipboard or settings action of the shared screens no longer compiles; such an action used to do nothing without a word.
 - Android: "Copy" and "Save to file" of a recovery key work; they did nothing. When either fails, the window of the key says so.
 - A backup of a ledger with two budgets for the same category and overlapping dates restores again. Such budgets come from two synced devices that each made one before they met, and the copy was refused as damaged.
 - Kotlin clients: a budget takes a category of the program by the name the journal shows ("Обязательные"): typed so, it used to count nothing. Budgets show such categories translated too.

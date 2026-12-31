@@ -43,6 +43,6 @@ internal fun AboutSection(app: AppBuild?) {
             }
         }
         LText("Personal finances on your own devices. Free software under the MIT license.", style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = { links.openUri(SOURCE_CODE) }) { LText("Source code") }
+        TextButton(onClick = { runCatching { links.openUri(SOURCE_CODE) } }) { LText("Source code") }
     }
 }

@@ -82,7 +82,7 @@ private val REPORT_EXPORTS = mapOf("csv" to "Export CSV", "xlsx" to "Export XLSX
 fun ReportsScreen(
     viewModel: ReportsViewModel,
     scrollState: ScrollState,
-    fileActions: ReportsFileActions = NoReportsFileActions,
+    fileActions: ReportsFileActions,
     pdfPalette: ReportPdfPalette? = null,
 ) {
     val state by viewModel.state.collectAsState()

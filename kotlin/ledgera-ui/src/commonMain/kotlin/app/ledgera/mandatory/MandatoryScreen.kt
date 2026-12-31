@@ -107,18 +107,13 @@ interface MandatoryFileActions {
     fun saveExportPath(onChosen: (SaveTarget) -> Unit)
 }
 
-object NoMandatoryFileActions : MandatoryFileActions {
-    override fun openImportPath(onChosen: (path: String) -> Unit) = Unit
-    override fun saveExportPath(onChosen: (SaveTarget) -> Unit) = Unit
-}
-
 @Composable
 fun MandatoryScreen(
     viewModel: MandatoryViewModel,
     scroll: PlaceScroll,
     onOpenRecords: (OperationFilter) -> Unit,
     modifier: Modifier = Modifier,
-    fileActions: MandatoryFileActions = NoMandatoryFileActions,
+    fileActions: MandatoryFileActions,
 ) {
     val state by viewModel.state.collectAsState()
     val pendingState by viewModel.pendingPayments.state.collectAsState()
