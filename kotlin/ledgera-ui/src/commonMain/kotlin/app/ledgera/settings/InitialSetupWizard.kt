@@ -196,7 +196,8 @@ private fun WizardDialog(
     var busy by remember { mutableStateOf(false) }
     // The ledger of another device is on its way: this one waits for it.
     val syncState = syncViewModel?.state?.collectAsState()?.value
-    val transferring = syncViewModel?.pairing?.collectAsState()?.value?.transferring == true || syncState?.loading != null
+    val transferring = syncViewModel?.pairing?.collectAsState()?.value?.transferring == true || syncState?.loading != null ||
+        accountViewModel?.state?.collectAsState()?.value?.let { it.loading != null || it.entering } == true
     // Next was pressed though the ledger of the paired device has not arrived.
     var confirmWithout by remember { mutableStateOf<UnfinishedLoad?>(null) }
     // The account page: stay without an account (default) or sign in to sync through the cloud.
@@ -644,7 +645,7 @@ private fun AccountPage(
     )
     if (signedIn) {
         LText("Signed in as ${accountState.email}", style = MaterialTheme.typography.bodyMedium)
-        if (accountState.needsPairing) {
+        if (accountState.showsJoinForm) {
             CloudJoinForm(accountState, accountViewModel)
             CloudJoinChoiceDialog(accountState, accountViewModel)
             RestoreOfferDialog(accountState, accountViewModel)

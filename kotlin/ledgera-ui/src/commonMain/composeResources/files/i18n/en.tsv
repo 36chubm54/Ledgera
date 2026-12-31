@@ -843,6 +843,8 @@ Merge them with the group's data, so every device gets them, or replace them wit
 Replace with the group's data	Replace with the group's data
 Merge	Merge
 Joined the group of {name}. Your previous entries were saved to {path}	Joined the group of {name}. Your previous entries were saved to {path}
+Joined the group of {name}. The ledger is still on its way: keep both devices on, it arrives by itself	Joined the group of {name}. The ledger is still on its way: keep both devices on, it arrives by itself
+Joined the group of {name}. Your previous entries were saved to {path}. The ledger is still on its way: keep both devices on, it arrives by itself	Joined the group of {name}. Your previous entries were saved to {path}. The ledger is still on its way: keep both devices on, it arrives by itself
 Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.	Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.
 Restore all your versions?	Restore all your versions?
 Keep all as is?	Keep all as is?

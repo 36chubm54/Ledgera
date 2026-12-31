@@ -19,6 +19,7 @@ import app.ledgera.model.SavedLedger
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
+import app.ledgera.model.SyncLoading
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +95,13 @@ interface CloudSyncHost {
     /** Revokes a device everywhere: a new group key, and out of the account. Returns the notice to show. */
     suspend fun revokeFromGroup(deviceId: String): String
     suspend fun adoptGroupKey(key: String)
+    /**
+     * Runs [enter], which enters a group and then takes its ledger, and tells [show] how far it is. The
+     * key is stored meanwhile. Null when the person stopped the load: everything is as it was before.
+     */
+    suspend fun entering(show: (SyncLoading) -> Unit, enter: suspend () -> SyncJoinResult): SyncJoinResult? = enter()
+    /** Stops the load of [entering]. */
+    fun cancelLoad() = Unit
     suspend fun ledgerHasEntries(): Boolean
     /** Tells [listener] what happens to the group outside the Account card. */
     fun listen(listener: CloudSyncListener)
@@ -165,6 +173,12 @@ data class AccountUiState(
     val othersInCloud: Boolean = false,
     /** The ledger of the group is coming down after a join. */
     val receiving: Boolean = false,
+    /** The same, with how far it is: from a device that tells. */
+    val loading: SyncLoading? = null,
+    /** "Cancel" was pressed during [loading]. */
+    val cancelling: Boolean = false,
+    /** A device without a group is joining one: its form stays though it has the key already. */
+    val entering: Boolean = false,
     /** True when the token could not be kept in secure storage: the next launch asks to sign in again. */
     val tokenNotStored: Boolean = false,
     /** "Sign in with Google" waits for the browser; the page, for opening it again. */
@@ -174,6 +188,9 @@ data class AccountUiState(
 ) {
     /** The account has other devices and this one has no group key yet: it joins by their code. */
     val needsPairing: Boolean get() = stage == AccountStage.SIGNED_IN && status?.needsPairing == true
+
+    /** The form for the code of another device. */
+    val showsJoinForm: Boolean get() = needsPairing || entering
 
     /** The person has a recovery key already, that of the encrypted ledgers. */
     val hasLedgerKey: Boolean get() = ledgerProtected || otherProtected
@@ -506,6 +523,12 @@ class AccountViewModel(
 
     private suspend fun join(code: String, replace: Boolean) = completeJoin(byRecovery = false) { engine.joinCloudGroup(code, replace) }
 
+    /** "Cancel" while the ledger of the group is being loaded. */
+    fun cancelLoad() {
+        mutableState.update { it.copy(cancelling = true) }
+        host.cancelLoad()
+    }
+
     private fun askJoinMode(join: suspend (replace: Boolean) -> Unit) {
         pendingJoin = join
         mutableState.update { it.copy(askJoinMode = true, joinOpen = false) }
@@ -611,14 +634,23 @@ class AccountViewModel(
         // exchange then receives nothing: what the status counts since now arrived too.
         val before = runCatching { engine.cloudStatus()?.received }.getOrNull() ?: 0L
         host.tellOtherLedgers()
-        val result = enter()
+        mutableState.update { it.copy(entering = it.needsPairing, cancelling = false) }
+        val result = try {
+            host.entering({ loading -> mutableState.update { it.copy(loading = loading) } }, enter)
+        } finally {
+            mutableState.update { it.copy(loading = null, cancelling = false, entering = false) }
+        }
+        if (result == null) {
+            mutableState.update { it.copy(joinOpen = false, notice = LOAD_CANCELLED_NOTICE) }
+            return refreshNow()
+        }
         host.adoptGroupKey(result.groupKey)
         val backup = result.backupPath
         // What was known of the recovery copy was about the group this device came from.
         recoveryKeyVoid = false
         mutableState.update {
             it.copy(
-                receiving = true,
+                receiving = !result.unfinished && result.received == 0L,
                 joinOpen = false,
                 recoveryKeyState = null,
                 notice = when {
@@ -626,11 +658,16 @@ class AccountViewModel(
                         "Restored with the recovery key. Your previous entries were saved to $backup. The ledger arrives when another device of the account goes online"
                     byRecovery ->
                         "Restored with the recovery key. The ledger arrives when another device of the account goes online"
+                    result.unfinished && backup != null ->
+                        "Joined the group of ${result.peerName}. Your previous entries were saved to $backup. The ledger is still on its way: keep both devices on, it arrives by itself"
+                    result.unfinished ->
+                        "Joined the group of ${result.peerName}. The ledger is still on its way: keep both devices on, it arrives by itself"
                     else -> joinedNotice(result.peerName, backup)
                 },
             )
         }
-        // The other device sends its ledger right after the answer: take it now, so the first-launch
+        if (!state.value.receiving) return refreshNow()
+        // An earlier build on the other device: it sends its ledger right after the answer: take it now, so the first-launch
         // wizard sees a filled ledger, instead of waiting for the background pull.
         try {
             for (attempt in 1..RECEIVE_ATTEMPTS) {

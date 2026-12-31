@@ -195,7 +195,7 @@ class SyncViewModel(
             override suspend fun entering(
                 show: (SyncLoading) -> Unit,
                 work: suspend LocalSyncEngine.() -> SyncJoinResult,
-            ) = enterGroup(show, work)
+            ) = enterGroup(show, work = work)
 
             override val cancellingLoad: Boolean get() = state.value.cancelling
 
@@ -431,9 +431,10 @@ class SyncViewModel(
         refreshNow()
     }
 
-    /** See [TapPairingHost.entering]. */
+    /** See [TapPairingHost.entering]. [tell]: that the load was stopped is said here. */
     private suspend fun enterGroup(
         show: (SyncLoading) -> Unit,
+        tell: Boolean = true,
         work: suspend LocalSyncEngine.() -> SyncJoinResult,
     ): SyncJoinResult? {
         mutableState.update { it.copy(entering = true, cancelling = false) }
@@ -459,7 +460,7 @@ class SyncViewModel(
             return result
         } catch (error: Throwable) {
             if (syncErrorCode(error) != SyncErrorCode.LOAD_CANCELLED) throw error
-            withContext(NonCancellable) { backToOldGroup() }
+            withContext(NonCancellable) { backToOldGroup(tell) }
             return null
         } finally {
             mutableState.update { it.copy(entering = false) }
@@ -467,19 +468,19 @@ class SyncViewModel(
     }
 
     /** The load was stopped, and the engine is in the group it was in before, if in any. */
-    private suspend fun backToOldGroup() {
+    private suspend fun backToOldGroup(tell: Boolean) {
         val key = engine.syncGroupKey()
         if (key != null) {
             rememberKey(key)
         } else {
             forgetKey()
         }
-        mutableState.update { it.copy(notice = LOAD_CANCELLED_NOTICE, error = null) }
+        if (tell) mutableState.update { it.copy(notice = LOAD_CANCELLED_NOTICE, error = null) }
         refreshNow()
     }
 
     /** "Cancel" while the ledger of another device is being loaded here. */
-    fun cancelLoad() {
+    override fun cancelLoad() {
         mutableState.update { it.copy(cancelling = true) }
         launchSafely { engine.cancelSyncLoad() }
     }
@@ -710,6 +711,9 @@ class SyncViewModel(
     }
 
     /** The group key a cloud pairing brought: kept like one from a local pairing. */
+    override suspend fun entering(show: (SyncLoading) -> Unit, enter: suspend () -> SyncJoinResult): SyncJoinResult? =
+        enterGroup(show, tell = false) { enter() }
+
     override suspend fun adoptGroupKey(key: String) {
         rememberKey(key)
         refreshNow()
