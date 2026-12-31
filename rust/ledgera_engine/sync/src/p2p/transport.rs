@@ -653,6 +653,12 @@ impl PeerClient {
             .map(|_| ())
     }
 
+    /// This device has taken its joining back: the peer need not list it. A
+    /// build that does not know the request goes on listing it.
+    pub(crate) fn left(&self) -> P2pResult<()> {
+        self.request("POST", "/v1/left", None, true).map(|_| ())
+    }
+
     /// Join the group of the device at this address using its pairing code.
     /// `fast` is this device's own setting (test builds only): a server cannot
     /// talk the client into the weak KDF and make the code cheaper to brute-force.
