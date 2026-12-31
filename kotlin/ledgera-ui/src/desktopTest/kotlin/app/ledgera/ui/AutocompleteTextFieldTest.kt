@@ -5,25 +5,12 @@ import kotlin.test.assertEquals
 
 class AutocompleteTextFieldTest {
     @Test
-    fun aTakenColorNamesTheTagsThatHaveIt() {
+    fun aNewTagDoesNotStartWithAColorOfAnotherTag() {
         val saved = mapOf("family" to "#a", "food" to "#b", "plain" to "", "cafe" to "#b")
-        assertEquals(mapOf("#a" to listOf("family"), "#b" to listOf("cafe", "food")), takenTagColors("family, new", saved, emptyMap()))
-        assertEquals(mapOf("#b" to listOf("cafe", "food")), takenTagColors("food, family", saved, mapOf("family" to "#a")))
+        assertEquals(setOf("#a", "#b"), takenTagColors("family, new", saved, emptyMap()))
+        assertEquals(setOf("#b"), takenTagColors("food, family", saved, mapOf("family" to "#a")))
         // Recolored in the form, and typed over before it was saved.
-        assertEquals(
-            mapOf("#c" to listOf("family"), "#b" to listOf("cafe", "food")),
-            takenTagColors("family, new", saved, mapOf("family" to "#c", "ne" to "#d")),
-        )
-    }
-
-    @Test
-    fun theColorsNoTagHasComeFirst() {
-        val some = tagColorChoices(listOf("#a", "#b", "#c", "#d"), setOf("#a", "#b"))
-        assertEquals(listOf("#c", "#d", ""), some.free)
-        assertEquals(listOf("#a", "#b"), some.taken)
-        val all = tagColorChoices(listOf("#a"), setOf("#a"))
-        assertEquals(listOf(""), all.free)
-        assertEquals(listOf("#a"), all.taken)
+        assertEquals(setOf("#c", "#b"), takenTagColors("family, new", saved, mapOf("family" to "#c", "ne" to "#d")))
     }
 
     @Test
