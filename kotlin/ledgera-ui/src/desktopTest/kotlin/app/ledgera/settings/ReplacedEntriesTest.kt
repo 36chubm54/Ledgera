@@ -2,6 +2,7 @@ package app.ledgera.settings
 
 import app.ledgera.model.AutomaticBackup
 import app.ledgera.ui.inFormScene
+import app.ledgera.validation.DateValidation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,6 +39,19 @@ class ReplacedEntriesTest {
         }
         assertEquals(listOf("/b"), restored)
         assertEquals(listOf("/b"), saved)
+    }
+
+    @Test
+    fun copiesOfOneMinuteAreToldApartBySeconds() {
+        val copies = listOf(1_767_200_045L, 1_767_200_042L, 1_767_100_000L).map { AutomaticBackup("/$it", it, false) }
+        inFormScene({ AutomaticBackupsSection(copies, loading = false, {}, {}) }) {
+            val minute = DateValidation.formatMoment(copies[0].madeAt)
+            assertTrue(shows("$minute:05"))
+            assertTrue(shows("$minute:02"))
+            val other = DateValidation.formatMoment(copies[2].madeAt)
+            assertTrue(shows(other))
+            assertFalse(shows("$other:"))
+        }
     }
 
     @Test
