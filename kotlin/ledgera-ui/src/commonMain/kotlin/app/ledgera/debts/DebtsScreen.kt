@@ -1,6 +1,7 @@
 package app.ledgera.debts
 
 import androidx.compose.ui.draw.clip
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.WalletChips
 import androidx.compose.material3.FilterChip
 import app.ledgera.ui.shortWhen
@@ -66,7 +67,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

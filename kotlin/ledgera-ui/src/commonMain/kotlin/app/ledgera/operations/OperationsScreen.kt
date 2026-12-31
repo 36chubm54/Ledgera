@@ -1,5 +1,6 @@
 package app.ledgera.operations
 
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.WalletChips
 import app.ledgera.ui.LedgerTextField
 import androidx.compose.ui.semantics.contentDescription
@@ -73,7 +74,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable

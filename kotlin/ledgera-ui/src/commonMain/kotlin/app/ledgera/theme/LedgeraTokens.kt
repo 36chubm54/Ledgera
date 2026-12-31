@@ -135,6 +135,8 @@ data class LedgeraColors(
     val warningContainer: Color,
     val success: Color,
     val muted: Color,
+    /** What cards and the rows of the journal lie on. */
+    val page: Color,
     /** A row of a list inside a card. */
     val row: Color,
     /** The same row when it is selected; every text color stays readable on it. */

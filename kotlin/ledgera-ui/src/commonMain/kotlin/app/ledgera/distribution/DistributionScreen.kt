@@ -11,6 +11,7 @@ import app.ledgera.localization.LErrorText
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.ChangedElsewhereNotice
@@ -57,7 +58,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

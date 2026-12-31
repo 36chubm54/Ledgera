@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.followExpanding
 import app.ledgera.ui.ExpandingCard
 import app.ledgera.ui.WalletChips
@@ -52,7 +53,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

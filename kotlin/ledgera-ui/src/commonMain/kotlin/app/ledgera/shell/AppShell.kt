@@ -713,7 +713,7 @@ fun AppShell(
                 if (state.error != null || state.engineMessage.isMeaningfulStatus()) {
                     StatusBanner(state.engineMessage, state.error)
                 }
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize(), color = Ledgera.colors.page) {
                     when (selectedSection) {
                         DesktopSection.Operations -> OperationsScreen(
                             operationsViewModel,

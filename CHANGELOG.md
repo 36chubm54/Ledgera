@@ -110,6 +110,8 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Buttons with a border are easier to see: the border has the color of that of a text field.
+- Light themes: pages are a little darker, so cards and the rows of the journal stand out from them.
 - Every theme: the rows of a list stand out from their card, on the pure black background too, and every text is readable on a selected row. The green of income and the orange of warnings are a little darker in the light themes, in the PDF report as well.
 - Payments: a click on a template smoothly opens "Edit", "Add to records" and "Delete" under it, and another one hides them. The form of a template keeps only "Cancel" and "Save".
 - Dashboard: "Asset structure" is a bar of shares under the capital chart in a narrow window, where the ring took the height of a chart; beside the chart in a wide window it stays a ring. The share of each category stands beside its name.

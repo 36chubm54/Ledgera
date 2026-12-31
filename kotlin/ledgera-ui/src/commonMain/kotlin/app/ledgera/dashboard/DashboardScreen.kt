@@ -5,6 +5,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import app.ledgera.localization.regionDecimal
 import app.ledgera.ui.LedgerTextField
 import app.ledgera.localization.inputText
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.shrinkToFit
 import app.ledgera.ui.FormProblem
 import app.ledgera.ui.MissingRatesNotice
@@ -65,7 +66,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

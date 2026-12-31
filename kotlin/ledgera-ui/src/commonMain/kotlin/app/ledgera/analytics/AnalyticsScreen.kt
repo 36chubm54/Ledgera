@@ -5,6 +5,7 @@ import app.ledgera.ui.Caption
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.luminance
 import app.ledgera.ui.MissingRatesNotice
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.ratedAmount
 import app.ledgera.model.AnalyticsSnapshot
 import app.ledgera.ui.categoryPaletteColor
@@ -54,7 +55,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
