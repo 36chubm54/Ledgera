@@ -183,6 +183,10 @@ data class LedgeraColors(
     val warningContainer: Color,
     val success: Color,
     val muted: Color,
+    /** A row of a list inside a card. */
+    val row: Color,
+    /** The same row when it is selected; every text color stays readable on it. */
+    val rowMarked: Color,
 )
 
 internal val LocalLedgeraColors = staticCompositionLocalOf { LedgeraThemes.default.light.ledgera }

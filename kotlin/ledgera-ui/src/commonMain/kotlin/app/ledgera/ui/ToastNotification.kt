@@ -1,12 +1,12 @@
 package app.ledgera.ui
 
-import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
 import app.ledgera.theme.LedgeraMotion
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.theme.LocalPhoneLayout
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -45,8 +45,6 @@ fun ToastHost(
     message: String?,
     isError: Boolean,
     modifier: Modifier = Modifier,
-    /** The height of a bar at the bottom that the message must not cover. */
-    bottomBar: Dp = 0.dp,
     onDismiss: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -66,11 +64,10 @@ fun ToastHost(
             // The window of the message has its place and size from the first frame: Android moves a
             // window that grows by itself, and the message would fly in from a corner.
             val shown by animateFloatAsState(if (visible) 1f else 0f, LedgeraMotion.feedback())
-            val density = LocalDensity.current
+            // On a phone it lies over the sections and the "+" button, so a tap takes it away at once.
+            val margin = if (LocalPhoneLayout.current) LedgeraSpacing.md else ToastMargin
             Popup(
                 alignment = Alignment.BottomCenter,
-                // Not a padding: the window must leave the bar under it to the finger.
-                offset = with(density) { IntOffset(0, -bottomBar.roundToPx()) },
                 properties = PopupProperties(focusable = false),
             ) {
                 Box(
@@ -87,7 +84,8 @@ fun ToastHost(
                         } else {
                             { openDetails(details); onDismiss() }
                         },
-                        modifier = Modifier.padding(horizontal = LedgeraSpacing.page, vertical = ToastMargin),
+                        modifier = Modifier.padding(horizontal = LedgeraSpacing.page, vertical = margin)
+                            .pointerInput(text) { detectTapGestures { onDismiss() } },
                     )
                 }
             }

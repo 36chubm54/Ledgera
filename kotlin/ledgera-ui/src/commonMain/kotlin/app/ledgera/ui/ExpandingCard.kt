@@ -19,20 +19,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.ledgera.operations.flashedColor
+import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraMotion
 
 /** Opening and closing take the same time: when one card closes for another, the list under them moves once. */
 private fun <T> expanding(): FiniteAnimationSpec<T> = tween(LedgeraMotion.PLACE_MILLIS, easing = LedgeraMotion.easing)
 
 /**
- * A row of a list that opens [details] under itself. They stand on the plain surface, only the
+ * A row of a list that opens [details] under itself. They stand on the plain row, only the
  * [header] is marked. While the card closes, [details] is still drawn.
  */
 @Composable
@@ -45,10 +45,10 @@ internal fun ExpandingCard(
     header: @Composable () -> Unit,
 ) {
     val color by animateColorAsState(
-        if (marked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        if (marked) Ledgera.colors.rowMarked else Ledgera.colors.row,
         expanding(),
     )
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Ledgera.colors.row)) {
         Box(Modifier.fillMaxWidth().background(flashedColor(color, flash)).clickable(onClick = onClick)) { header() }
         AnimatedVisibility(
             open,

@@ -103,7 +103,7 @@ fun PageScaffold(
     val phone = LocalPhoneLayout.current
     val createButton = phone && create.isNotEmpty()
     val createRoom = if (createButton) CreateButtonSize + LedgeraSpacing.sm else 0.dp
-    if (phone) PublishPhonePage(menu, createButton)
+    if (phone) PublishPhonePage(menu)
     val createScroll = remember { CreateButtonScroll() }
     Box(modifier.fillMaxSize().then(if (createButton) Modifier.nestedScroll(createScroll) else Modifier)) {
         val base = Modifier.fillMaxSize()

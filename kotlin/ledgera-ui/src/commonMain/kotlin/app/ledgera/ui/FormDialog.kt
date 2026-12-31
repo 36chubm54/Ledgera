@@ -45,6 +45,12 @@ internal val AmountKeyboard = KeyboardOptions(keyboardType = KeyboardType.Decima
 /** [this] for a dialog over the whole screen, which keeps clear of the system bars by itself. */
 internal expect fun DialogProperties.fullScreen(): DialogProperties
 
+/** [this] for a form in a dialog that keeps to the room over an on-screen keyboard; goes with [Modifier.aboveKeyboard]. */
+internal expect fun DialogProperties.aboveKeyboard(): DialogProperties
+
+@Composable
+internal expect fun Modifier.aboveKeyboard(): Modifier
+
 /** Makes the icons of the system bars readable over the full-screen dialog or the app it is called in. */
 @Composable
 internal expect fun ContrastingSystemBars()
@@ -73,8 +79,8 @@ internal fun FormDialog(
     if (!fullScreen) {
         AlertDialog(
             onDismissRequest = onDismissRequest,
-            modifier = modifier,
-            properties = properties,
+            modifier = Modifier.aboveKeyboard().then(modifier),
+            properties = properties.aboveKeyboard(),
             title = title,
             text = text,
             confirmButton = confirmButton,

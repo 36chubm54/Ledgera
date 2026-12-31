@@ -71,14 +71,9 @@ class PhonePage {
     var menu: List<PageAction> by mutableStateOf(emptyList())
         private set
 
-    /** The page has the "+" button, which messages must not cover. */
-    var hasCreateButton: Boolean by mutableStateOf(false)
-        private set
-
-    internal fun show(page: Any, menu: List<PageAction>, hasCreateButton: Boolean) {
+    internal fun show(page: Any, menu: List<PageAction>) {
         owner = page
         this.menu = menu
-        this.hasCreateButton = hasCreateButton
     }
 
     /** The next page may have come before this one goes. */
@@ -86,7 +81,6 @@ class PhonePage {
         if (owner !== page) return
         owner = null
         menu = emptyList()
-        hasCreateButton = false
     }
 }
 
@@ -94,10 +88,10 @@ class PhonePage {
 val LocalPhonePage = staticCompositionLocalOf<PhonePage?> { null }
 
 @Composable
-internal fun PublishPhonePage(menu: List<PageAction>, hasCreateButton: Boolean) {
+internal fun PublishPhonePage(menu: List<PageAction>) {
     val shell = LocalPhonePage.current ?: return
     val page = remember { Any() }
-    SideEffect { shell.show(page, menu, hasCreateButton) }
+    SideEffect { shell.show(page, menu) }
     DisposableEffect(shell) { onDispose { shell.hide(page) } }
 }
 

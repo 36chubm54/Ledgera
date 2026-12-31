@@ -64,13 +64,42 @@ class LedgeraThemesTest {
                     "warning/card" to (palette.ledgera.warning to card),
                     "onWarning/warningContainer" to
                         (palette.ledgera.onWarningContainer to palette.ledgera.warningContainer),
-                ).forEach { (pair, colors) ->
+                ).plus(rowPairs(palette)).forEach { (pair, colors) ->
                     val ratio = contrast(colors.first, colors.second)
                     if (ratio < 4.5) failures += "${theme.id} $mode $pair = ${"%.2f".format(ratio)}"
                 }
             }
         }
         assertTrue(failures.isEmpty(), "Contrast below WCAG AA 4.5:1: $failures")
+    }
+
+    private fun rowPairs(palette: ThemePalette): Map<String, Pair<Color, Color>> {
+        val colors = palette.ledgera
+        val texts = mapOf(
+            "onSurface" to palette.material.onSurface,
+            "primary" to palette.material.primary,
+            "error" to palette.material.error,
+            "income" to colors.income,
+            "expense" to colors.expense,
+            "warning" to colors.warning,
+            "muted" to colors.muted,
+        )
+        return listOf("row" to colors.row, "marked row" to colors.rowMarked).flatMap { (name, row) ->
+            texts.map { (text, color) -> "$text/$name" to (color to row) }
+        }.toMap()
+    }
+
+    /** They used to differ by 1.03 to 1: rows ran together with the card. */
+    @Test
+    fun rowsStandOutFromTheirCard() {
+        LedgeraThemes.all.forEach { theme ->
+            assertTrue(contrast(theme.light.ledgera.row, theme.light.material.surfaceContainerHighest) >= 1.1, "${theme.id} light")
+            listOf(theme.dark, theme.dark.withTrueBlack()).forEach { palette ->
+                val card = palette.material.surfaceContainerHighest
+                assertTrue(contrast(palette.ledgera.row, card) >= 1.25, "${theme.id} dark row")
+                assertTrue(contrast(card, palette.material.background) >= 1.2, "${theme.id} dark card")
+            }
+        }
     }
 
     @Test

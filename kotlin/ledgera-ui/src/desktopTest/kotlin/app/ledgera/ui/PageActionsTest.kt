@@ -48,21 +48,19 @@ class PageActionsTest {
     @Test
     fun aPhoneHandsTheMenuToTheShellAndTakesItBack() = page {
         assertEquals(listOf("Import"), shell.menu.map { it.label })
-        assertTrue(shell.hasCreateButton)
         assertFalse(has("Toolbar"))
 
         shown = false
         settle()
         assertTrue(shell.menu.isEmpty())
-        assertFalse(shell.hasCreateButton)
     }
 
     @Test
     fun theMenuOfTheNextPageIsNotTakenAwayByTheOneThatLeaves() {
         val first = Any()
         val second = Any()
-        shell.show(first, listOf(action("Import")), hasCreateButton = true)
-        shell.show(second, listOf(action("Refresh")), hasCreateButton = false)
+        shell.show(first, listOf(action("Import")))
+        shell.show(second, listOf(action("Refresh")))
         shell.hide(first)
         assertEquals(listOf("Refresh"), shell.menu.map { it.label })
     }

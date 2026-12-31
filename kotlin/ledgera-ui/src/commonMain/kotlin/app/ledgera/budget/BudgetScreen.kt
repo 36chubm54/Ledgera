@@ -1,10 +1,10 @@
 package app.ledgera.budget
 
-import androidx.compose.ui.draw.clip
 import app.ledgera.ui.shortWhen
 import app.ledgera.ui.LedgerTextField
 import app.ledgera.theme.LocalPhoneLayout
-import app.ledgera.ui.shownAboveCreateButton
+import app.ledgera.ui.ExpandingCard
+import app.ledgera.ui.followExpanding
 import app.ledgera.ui.FormProblem
 import app.ledgera.ui.FieldPair
 import app.ledgera.ui.AmountKeyboard
@@ -24,7 +24,6 @@ import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.formProperties
 import app.ledgera.ui.openFormProperties
 import app.ledgera.validation.DateValidation
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,8 +40,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
@@ -77,6 +74,7 @@ import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.operations.ScrollToRow
+import app.ledgera.operations.interruptibleScroll
 import app.ledgera.shell.PlaceScroll
 import app.ledgera.shell.rememberPlaceListState
 import app.ledgera.shortcuts.LocalShortcutController
@@ -182,7 +180,12 @@ private fun BudgetList(
 ) {
     val listState = rememberPlaceListState(scroll, ready = state.results.isNotEmpty())
     ScrollToRow(state.scrollToBudgetId, listState, scroll, { id -> state.results.indexOfFirst { it.budget.id == id } }, viewModel::budgetShown)
-    val phone = LocalPhoneLayout.current
+    // On a computer the actions are in the toolbar.
+    val openBudgetId = state.selectedBudgetId.takeIf { LocalPhoneLayout.current && !LocalViewOnly.current }
+    LaunchedEffect(openBudgetId) {
+        if (openBudgetId == null || state.scrollToBudgetId != null) return@LaunchedEffect
+        interruptibleScroll { listState.followExpanding(state.results.indexOfFirst { it.budget.id == openBudgetId }) }
+    }
     SectionCard("Budgets", modifier.shortWhen(state.results.isEmpty())) {
         if (state.loading && state.results.isEmpty()) CircularProgressIndicator()
         else if (state.results.isEmpty()) EmptyState("No budgets found")
@@ -192,20 +195,17 @@ private fun BudgetList(
             contentPadding = createButtonPadding(),
         ) {
             items(state.results, key = { it.budget.id }) { result ->
-                val selected = state.selectedBudgetId == result.budget.id
+                val open = openBudgetId == result.budget.id
                 BudgetRow(
                     result,
-                    selected,
+                    open = open,
+                    marked = state.selectedBudgetId == result.budget.id,
                     onOpenRecords,
-                    onClick = { if (selected && phone) viewModel.clearSelection() else viewModel.selectBudget(result.budget.id) },
-                    actions = if (!selected || !phone) null else ({
-                        WhenEditable {
-                            FlowRow(Modifier.shownAboveCreateButton(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                                OutlinedButton(onClick = viewModel::openEditLimit) { LText("Edit limit") }
-                                DestructiveOutlinedButton(onClick = viewModel::requestDelete, label = "Delete")
-                            }
-                        }
-                    }),
+                    onClick = { if (open) viewModel.clearSelection() else viewModel.selectBudget(result.budget.id) },
+                    actions = {
+                        OutlinedButton(onClick = viewModel::openEditLimit) { LText("Edit limit") }
+                        DestructiveOutlinedButton(onClick = viewModel::requestDelete, label = "Delete")
+                    },
                 )
             }
         }
@@ -215,10 +215,12 @@ private fun BudgetList(
 @Composable
 private fun BudgetRow(
     result: BudgetResultItem,
-    selected: Boolean,
+    open: Boolean,
+    marked: Boolean,
     onOpenRecords: (OperationFilter) -> Unit,
     onClick: () -> Unit,
-    actions: (@Composable () -> Unit)? = null,
+    /** The buttons under the open budget. */
+    actions: @Composable () -> Unit,
 ) {
     val localization = LocalAppLocalization.current
     val visualState = budgetVisualState(result.status, result.paceStatus)
@@ -228,9 +230,17 @@ private fun BudgetRow(
         "future", "expired" -> Ledgera.colors.muted
         else -> MaterialTheme.colorScheme.primary
     }
-    Card(
-        Modifier.fillMaxWidth().clip(CardDefaults.shape).clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
+    ExpandingCard(
+        open = open,
+        marked = marked,
+        flash = 0f,
+        onClick = onClick,
+        details = {
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.md, vertical = LedgeraSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
+            ) { actions() }
+        },
     ) {
         Column(Modifier.padding(LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
             AdaptiveRow(
@@ -257,11 +267,10 @@ private fun BudgetRow(
                 { (result.usagePct / 100.0).coerceIn(0.0, 1.0).toFloat() },
                 Modifier.fillMaxWidth(),
                 color = tone,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
             )
             LText("${result.usagePct.formatOne()}% used · ${localization.text(visualState)}", color = tone, style = MaterialTheme.typography.labelLarge)
             result.forecastStatusKey?.let { key -> Caption(forecastText(key, result)) }
-            actions?.invoke()
         }
     }
 }

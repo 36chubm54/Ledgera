@@ -482,7 +482,7 @@ internal fun PaymentRow(
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = Ledgera.colors.row),
     ) {
         AdaptiveRow(
             Modifier.fillMaxWidth().then(open ?: Modifier)

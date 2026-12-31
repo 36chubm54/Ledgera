@@ -139,6 +139,8 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Android: on a tablet a form keeps to the room over the keyboard, so its last fields and buttons can be reached while typing.
+- Every theme: the rows of a list stand out from their card, on the pure black background too, and every text is readable on a selected row. The green of income and the orange of warnings are a little darker in the light themes, in the PDF report as well.
 - Android: the suggestions of a category, a description and tags open between the field and the keyboard or over the field, and no longer cover the keyboard.
 - Android: on the first start only the system asks about notifications; the question of the app before it is gone.
 - Payments: a click on a template opens "Edit", "Add to records" and "Delete" under it, and another one hides them. The form of a template keeps only "Cancel" and "Save".
