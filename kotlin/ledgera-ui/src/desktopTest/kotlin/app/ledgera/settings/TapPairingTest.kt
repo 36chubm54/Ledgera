@@ -1,5 +1,12 @@
 package app.ledgera.settings
 
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.use
 import app.ledgera.bridge.LocalSyncEngine
 import app.ledgera.model.SyncAskLook
 import app.ledgera.model.SyncAskProgress
@@ -15,6 +22,10 @@ import app.ledgera.model.SyncPeer
 import app.ledgera.model.SyncPeerResult
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
+import app.ledgera.shell.onUiThread
+import app.ledgera.shortcuts.ProvideShortcutController
+import app.ledgera.shortcuts.ShortcutController
+import app.ledgera.theme.LedgeraTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -213,6 +224,33 @@ class TapPairingTest {
         assertEquals(LOAD_CANCELLED_NOTICE, vm.state.value.notice)
         vm.connect(laptop)
         assertNull(vm.state.value.notice)
+    }
+
+    /** The notice of the load before closed the window as soon as it opened. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun theWindowToJoinAGroupOpensAfterACancelledLoad() {
+        val vm = stoppedLoad()
+        assertEquals(LOAD_CANCELLED_NOTICE, vm.state.value.notice)
+        onUiThread {
+            ImageComposeScene(1000, 1600).use { scene ->
+                scene.setContent {
+                    LedgeraTheme { ProvideShortcutController(ShortcutController()) { SyncSection(vm) } }
+                }
+                var time = 0L
+                fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
+                fun withText(text: String): List<SemanticsNode> {
+                    repeat(30) { time += 20; scene.render(time * 1_000_000) }
+                    return scene.semanticsOwners.flatMap { all(it.unmergedRootSemanticsNode) }
+                        .filter { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true }
+                }
+                assertTrue(withText("Pairing code").isEmpty())
+                val open = generateSequence(withText("Join a group").single()) { it.parent }
+                    .first { SemanticsActions.OnClick in it.config }
+                open.config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(withText("Pairing code").isNotEmpty(), "the window stays open")
+            }
+        }
     }
 
     @Test

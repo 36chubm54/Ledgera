@@ -78,6 +78,8 @@ fun SyncSection(viewModel: SyncViewModel) {
     val state = if (pairing.transferring) current.copy(busy = true) else current
     var joinTarget by remember { mutableStateOf<SyncNearbyDevice?>(null) }
     var showJoinDialog by remember { mutableStateOf(false) }
+    // The notice of the join before would close the window at once.
+    val openJoin = { device: SyncNearbyDevice? -> viewModel.clearFeedback(); joinTarget = device; showJoinDialog = true }
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmBulk by remember { mutableStateOf<BulkReplaced?>(null) }
     var peerToRevoke by remember { mutableStateOf<SyncPeer?>(null) }
@@ -112,7 +114,7 @@ fun SyncSection(viewModel: SyncViewModel) {
             if (state.searching) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = viewModel::openPairing, enabled = !state.busy && state.pairing == null) { LText("Add a device") }
-                    TextButton(onClick = { joinTarget = null; showJoinDialog = true }, enabled = !state.busy) { LText("Join a group") }
+                    TextButton(onClick = { openJoin(null) }, enabled = !state.busy) { LText("Join a group") }
                 }
             }
             if (state.enabled && status != null) {
@@ -144,7 +146,7 @@ fun SyncSection(viewModel: SyncViewModel) {
                         LText("Exchange with all devices")
                     }
                     TextButton(onClick = viewModel::openPairing, enabled = !state.busy && state.pairing == null) { LText("Add a device") }
-                    TextButton(onClick = { joinTarget = null; showJoinDialog = true }, enabled = !state.busy) { LText("Join a group") }
+                    TextButton(onClick = { openJoin(null) }, enabled = !state.busy) { LText("Join a group") }
                 }
                 if (state.peers.isNotEmpty()) {
                     SwitchLine(state.autoSync, viewModel::setAutoSync, enabled = !state.busy) {
@@ -253,7 +255,7 @@ fun SyncSection(viewModel: SyncViewModel) {
         }
     }
 
-    OutgoingAskDialog(viewModel, onByCode = { joinTarget = it; showJoinDialog = true })
+    OutgoingAskDialog(viewModel, onByCode = openJoin)
     if (showJoinDialog) {
         JoinSyncGroupDialog(
             device = joinTarget,
@@ -267,7 +269,8 @@ fun SyncSection(viewModel: SyncViewModel) {
         )
         // Close the dialog once the join has succeeded.
         LaunchedEffect(state.busy, state.notice) {
-            val notice = state.notice
+            // Not the collected state: it may still hold the notice cleared when the window opened.
+            val notice = viewModel.state.value.notice
             if (!state.busy && notice != null && (notice.startsWith("Joined the group") || notice.startsWith("Connected to") || notice == LOAD_CANCELLED_NOTICE)) {
                 showJoinDialog = false
                 joinTarget = null
