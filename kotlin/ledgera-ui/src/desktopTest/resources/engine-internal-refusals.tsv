@@ -121,8 +121,6 @@ tags.rs	record_type must be income, expense, or mandatory_expense
 backup.rs	Backup base_currency must be a three-letter uppercase code
 backup.rs	Backup checksum is required
 backup.rs	Backup checksum mismatch
-backup.rs	Backup contains duplicate budget at row {}
-backup.rs	Backup contains overlapping budgets for '{}'
 backup.rs	Backup root must be a JSON object
 backup.rs	Backup section '{table}' must be an array
 backup.rs	Backup table values must be scalar JSON values

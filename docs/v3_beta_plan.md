@@ -88,6 +88,8 @@ Current status:
   amount and leaves the original as it was.
   Current-rate import and
   wallet creation from import stay pending follow-up slices.
+- Full-backup restore accepts overlapping budgets of one category or tag: sync
+  brings them together from two devices. Creating one is still refused.
 - Full-backup restore also reads the JSON backup of the Tkinter build (plain
   payload or `{meta, data}` snapshot, checksum verified) by turning it into the
   native payload first. This intentionally differs from Python in two ways: a

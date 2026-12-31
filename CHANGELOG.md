@@ -167,6 +167,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- A backup of a ledger with two budgets for the same category and overlapping dates restores again. Such budgets come from two synced devices that each made one before they met, and the copy was refused as damaged.
+- Kotlin Desktop: a budget takes a category of the program by the name the journal shows ("Обязательные"): typed so, it used to count nothing. Budgets show such categories translated too.
 - Journal, debts, payments, budgets, settings lines and the circles of colors and icons darken in their own shape under a finger or a mouse, not as a rectangle over the rounded corners.
 - Analytics: the amounts of the chosen day or month stand under the cashflow chart. They stood over it, where the tallest bars ran into them.
 - Kotlin Desktop: an empty ledger no longer shows tall empty cards, and "Assets" says what to add. "Debt / Loan" and the period of a template and the wallet of these forms are chosen with the same chips as "Income / Expense". A new operation and a new transfer start in the amount, and the cursor of a filled field stands after its text. Settings show a wallet in another currency with its own balance first (UniFFI: `WalletBalanceDto.own_balance`). A section name of two lines in the side menu is centred.

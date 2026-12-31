@@ -10,6 +10,7 @@ import app.ledgera.localization.regionAmount
 import app.ledgera.localization.regionDecimal
 
 import app.ledgera.localization.LText
+import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.LocalAppLocalization
 
 import app.ledgera.ui.WhenEditable
@@ -49,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.ledgera.model.BudgetItem
 import app.ledgera.model.BudgetResultItem
 import app.ledgera.model.OperationFilter
 import app.ledgera.theme.Ledgera
@@ -190,7 +192,7 @@ private fun BudgetRow(
             AdaptiveRow(
                 Modifier.fillMaxWidth(),
                 minLeadingWidth = 120.dp,
-                leading = { LText("${localization.text(result.budget.scopeType)}: ${result.budget.scopeValue}", style = MaterialTheme.typography.titleSmall) },
+                leading = { LText("${localization.text(result.budget.scopeType)}: ${result.budget.shownScope(localization)}", style = MaterialTheme.typography.titleSmall) },
                 trailing = { Text(result.budget.limitBase.regionAmount(), style = MaterialTheme.typography.titleSmall, maxLines = 1) },
             )
             Text(
@@ -231,11 +233,16 @@ private fun forecastText(key: String, result: BudgetResultItem): String = when (
     else -> "Forecast remaining: ${result.forecastRemainingBase?.regionAmount() ?: "-"}"
 }
 
+private fun BudgetItem.shownScope(localization: AppLocalization): String =
+    if (scopeType == "category") localization.systemName(scopeValue) else scopeValue
+
 private fun Double.formatOne(): String = this.regionDecimal(1)
 
 @Composable
-private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewModel: BudgetViewModel) {
+internal fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewModel: BudgetViewModel) {
     val problem = viewModel.validateDraft(draft)
+    val localization = LocalAppLocalization.current
+    val byCategory = draft.scopeType == "category"
     val initialFocus = rememberInitialFocusRequester()
     AlertDialog(
         onDismissRequest = viewModel::closeCreateDialog,
@@ -251,10 +258,11 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
                     FilterChip(draft.scopeType == "tag", { viewModel.updateDraft(draft.copy(scopeType = "tag", scopeValue = "")) }, label = { LText("Tag") })
                 }
                 AutocompleteTextField(
-                    draft.scopeValue,
-                    { viewModel.updateDraft(draft.copy(scopeValue = it)) },
+                    // Categories the engine itself names are shown, and may be typed, as in the journal.
+                    if (byCategory) localization.systemName(draft.scopeValue) else draft.scopeValue,
+                    { viewModel.updateDraft(draft.copy(scopeValue = if (byCategory) localization.storedCategory(it, state.suggestions) else it)) },
                     if (draft.scopeType == "tag") "Tag" else "Category",
-                    state.suggestions,
+                    if (byCategory) state.suggestions.map(localization::systemName).distinct() else state.suggestions,
                     Modifier.fillMaxWidth(),
                     textFieldModifier = Modifier.focusOnOpen(initialFocus),
                     showSuggestionsOnBlank = false,

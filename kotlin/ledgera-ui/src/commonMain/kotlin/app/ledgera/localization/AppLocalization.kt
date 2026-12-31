@@ -197,6 +197,14 @@ data class AppLocalization(
         if (value in SYSTEM_DATA_NAMES) catalogs.translate(value, language) else value
 
     /**
+     * The category behind a name typed as [systemName] shows it. One of [known] categories wins: the
+     * person may have named their own the same.
+     */
+    fun storedCategory(shown: String, known: Collection<String>): String =
+        if (shown in known) shown
+        else SYSTEM_CATEGORIES.firstOrNull { systemName(it) == shown } ?: shown
+
+    /**
      * The reason of a refusal in the user's language. Only the first line of [source] is for the
      * person: the engine puts the technical cause below it, see [errorDetails].
      */
@@ -213,7 +221,8 @@ data class AppLocalization(
         listOf(source, source.substringBefore('\n')).firstOrNull(catalogs::contains)
 
     private companion object {
-        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment", "Commission", "Mandatory")
+        val SYSTEM_CATEGORIES = setOf("Debt", "Loan", "Debt payment", "Loan payment", "Commission", "Mandatory")
+        val SYSTEM_DATA_NAMES = SYSTEM_CATEGORIES + LocalizationCatalogs.DEFAULT_WALLET_NAME
 
         val BUILT_IN_LABELS = mapOf(
             "income" to "Income",
