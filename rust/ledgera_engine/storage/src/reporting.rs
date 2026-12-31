@@ -356,7 +356,7 @@ impl Default for ReportPdfTheme {
             on_surface_variant: "#4B4841".to_owned(),
             outline: "#7B776F".to_owned(),
             outline_variant: "#D5CFC4".to_owned(),
-            income: "#2E7D4F".to_owned(),
+            income: "#297046".to_owned(),
             expense: "#B3261E".to_owned(),
         }
     }

@@ -294,7 +294,7 @@ private fun DistributionItemRow(
     Row(
         Modifier.fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .background(if (selected) Ledgera.colors.rowMarked else MaterialTheme.colorScheme.surfaceVariant)
             .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
             .clickable { viewModel.selectItem(item.id) }
             .padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs),
@@ -322,7 +322,7 @@ private fun DistributionSubitemRow(
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = 32.dp).clip(MaterialTheme.shapes.small)
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
+            .background(if (selected) Ledgera.colors.rowMarked else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
             .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
             .clickable { viewModel.selectSubitem(itemId, subitem.id) }
             .padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs),

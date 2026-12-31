@@ -281,7 +281,7 @@ private fun DebtRow(debt: DebtItem, selected: Boolean, flash: Float, onClick: ()
         modifier = Modifier.fillMaxWidth().clip(CardDefaults.shape).clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = flashedColor(
-                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                if (selected) Ledgera.colors.rowMarked else Ledgera.colors.row,
                 flash,
             ),
         ),
@@ -363,7 +363,7 @@ private fun PaymentRow(
     val localization = LocalAppLocalization.current
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = Ledgera.colors.row),
     ) {
         AdaptiveRow(
             Modifier.fillMaxWidth().padding(LedgeraSpacing.md),

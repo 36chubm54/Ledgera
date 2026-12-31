@@ -36,7 +36,7 @@ class ReportPdfPaletteTest {
         assertEquals("#285C52", palette.primary)
         assertEquals("#D3ECE5", palette.primaryContainer)
         assertEquals("#FBF7F0", palette.surface)
-        assertEquals("#2E7D4F", palette.income)
+        assertEquals("#297046", palette.income)
         assertEquals("#B3261E", palette.expense)
     }
 

@@ -603,7 +603,7 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
                 val target = goal.targetAmount.minor.toDouble().coerceAtLeast(1.0)
                 val progress = (goal.currentAmount.minor / target).toFloat().coerceIn(0f, 1f)
                 AdaptiveRow(
-                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm),
+                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == goal.id) Ledgera.colors.rowMarked else Color.Transparent, flash.of(row))).clickable { viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm),
                     spacing = LedgeraSpacing.md,
                     leading = {
                         Column(Modifier.fillMaxWidth()) {
@@ -677,7 +677,7 @@ private fun AssetsCard(
             val visibleAssets = assets.filter { it.shownIn(category) }
             visibleAssets.forEach { asset ->
                 val row = DashboardRow.Asset(asset.id)
-                Row(Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) Ledgera.colors.rowMarked else Color.Transparent, flash.of(row))).clickable { viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     Text(asset.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     Text("${asset.currentValue.regionAmount()} ${asset.currency}")
                     LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = LedgeraSpacing.md), color = if (asset.isActive) Ledgera.colors.success else Ledgera.colors.muted)

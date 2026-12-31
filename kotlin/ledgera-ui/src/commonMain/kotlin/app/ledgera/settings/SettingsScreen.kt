@@ -1366,7 +1366,7 @@ internal fun WalletRow(
     val localization = LocalAppLocalization.current
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = Ledgera.colors.row),
     ) {
         // The buttons bring room of their own under their words.
         val bottom = if (LocalViewOnly.current) LedgeraSpacing.lg else LedgeraSpacing.xs

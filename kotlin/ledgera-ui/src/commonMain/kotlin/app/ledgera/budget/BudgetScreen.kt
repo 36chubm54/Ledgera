@@ -186,7 +186,7 @@ private fun BudgetRow(
     }
     Card(
         Modifier.fillMaxWidth().clip(CardDefaults.shape).clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = if (selected) Ledgera.colors.rowMarked else Ledgera.colors.row),
     ) {
         Column(Modifier.padding(LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
             AdaptiveRow(
@@ -213,7 +213,7 @@ private fun BudgetRow(
                 { (result.usagePct / 100.0).coerceIn(0.0, 1.0).toFloat() },
                 Modifier.fillMaxWidth(),
                 color = tone,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
             )
             LText("${result.usagePct.formatOne()}% used · ${localization.text(visualState)}", color = tone, style = MaterialTheme.typography.labelLarge)
             result.forecastStatusKey?.let { key -> Caption(forecastText(key, result)) }
