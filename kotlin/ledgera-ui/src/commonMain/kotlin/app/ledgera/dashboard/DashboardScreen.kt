@@ -518,6 +518,7 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
 private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: DashboardViewModel, flash: RowFlash<DashboardRow>, rows: DashboardRowPlaces, onDelete: (DashboardGoal) -> Unit, modifier: Modifier) {
     SectionCard("Goals", modifier, contentSpacing = LedgeraSpacing.xs) {
             if (goals.isEmpty()) EmptyState("Goals have not been added")
+            else Caption("Every goal counts all the money in its currency: the wallets and the active assets")
             val phone = LocalPhoneLayout.current
             goals.forEach { goal ->
                 val row = DashboardRow.Goal(goal.id)
@@ -537,7 +538,11 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
                         // With large text the buttons go under the date instead of breaking their words.
                         FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                             LText(
-                                if (goal.isCompleted) "Completed" else goal.targetDate?.let(DateValidation::formatForDisplay) ?: "No date",
+                                when {
+                                    goal.isCompleted -> "Completed"
+                                    goal.currentAmount.minor >= goal.targetAmount.minor -> "Reached"
+                                    else -> goal.targetDate?.let(DateValidation::formatForDisplay) ?: "No date"
+                                },
                                 color = Ledgera.colors.muted,
                                 maxLines = 1,
                             )

@@ -649,7 +649,11 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
         goal.current_amount_minor += other.minor();
         missing.note(&other);
     }
-    let completed_goal_count = goals.iter().filter(|goal| goal.is_completed).count() as i64;
+    // A goal with enough money is reached, also before anybody presses "Complete".
+    let completed_goal_count = goals
+        .iter()
+        .filter(|goal| goal.is_completed || goal.current_amount_minor >= goal.target_amount_minor)
+        .count() as i64;
     let net_worth = net_worth_base_at(db_path, &rates, None)?;
     missing.note(&net_worth);
     let capital = capital_points(db_path, &rates, &mut missing)?;
@@ -725,6 +729,15 @@ mod tests {
         assert_eq!((left.current_amount_minor, left.asset_ids), (0, Vec::new()));
         goal_set_completed(&db_path, goal.id, true).expect("goal completion");
         assert_eq!(dashboard_payload(&db_path).unwrap().completed_goal_count, 1);
+        asset_activate(&db_path, asset.id).expect("asset activation");
+        for target in ["1250", "1250.01"] {
+            goal_create(&db_path, "Trip", target, "KZT", None, "", "2026-01-01").expect("goal");
+        }
+        let reached = dashboard_payload(&db_path).unwrap();
+        assert_eq!((reached.completed_goal_count, reached.total_goal_count), (2, 3));
+        for goal in reached.goals.iter().filter(|other| other.id != goal.id) {
+            goal_delete(&db_path, goal.id).expect("goal deletion");
+        }
         goal_delete(&db_path, goal.id).expect("goal deletion");
         assert_eq!(dashboard_payload(&db_path).unwrap().total_goal_count, 0);
 
