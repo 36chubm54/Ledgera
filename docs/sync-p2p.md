@@ -278,6 +278,16 @@ not page by page:
 - **No waiting for the disk.** A commit waits for the disk several times.
   `ingest` writes nothing when the journal is complete, and the serving device
   notes what it has sent with the last page, not with every one.
+- **Packed pages.** Changes sealed one by one do not compress, and a ledger of
+  14 000 entries took 14 MB. `GET /v1/changes?...&packed=1` asks for the page
+  compressed first and then sealed as a whole (`packed` in the answer, with an
+  empty `changes`), about a tenth of that. The seal covers the page's place in
+  the feed. A build that does not know `packed` ignores it and answers with
+  single changes; one that does not ask gets them. Pushed pages are not packed.
+- **Nothing goes back.** The push that follows a whole load leaves out the
+  versions the load brought, whoever made them (`changes_unknown_to`). A
+  device's own versions were never returned to it, but entries of a third
+  device were, so the whole ledger travelled twice.
 - **Percent.** Half for the download, half for the writing, both counted in
   changes, never by a timer; it does not go back (`p2p/loading.rs`). The
   sending side counts the pages the peer has taken. `sync_loading` gives it to

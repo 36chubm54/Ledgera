@@ -99,6 +99,9 @@ pub(crate) trait Delivery: Place + Permit {
         false
     }
 
+    /// All of such a feed is in the ledger.
+    fn whole_taken(&mut self, _load: &Load) {}
+
     /// How far such a load is, see [`crate::p2p::loading`].
     /// An error once the person has stopped it.
     fn loaded(&self, _percent: Option<u8>) -> P2pResult<()> {
@@ -181,6 +184,7 @@ fn take_whole(engine: &SyncEngine, feed: &mut impl Delivery) -> P2pResult<TableC
     }
     let received =
         feed.step(|held| accept_load(engine, held, feed, &load, through, &|part| feed.loaded(part)))?;
+    feed.whole_taken(&load);
     feed.taken(
         0,
         &Page {

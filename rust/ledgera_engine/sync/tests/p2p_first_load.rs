@@ -397,3 +397,34 @@ fn serving_a_page_of_a_long_feed_writes_nothing() {
     assert!(client.changes(1, 100).unwrap().has_more);
     assert_eq!(version(), before);
 }
+
+#[test]
+fn a_ledger_just_taken_is_not_sent_back_whoever_made_the_entries() {
+    let (mine, theirs) = (ledger("echo-a"), full_ledger("echo-b"));
+    // They came to the laptop from a device that is not here.
+    drop(SyncEngine::open(&theirs).unwrap());
+    Connection::open(&theirs)
+        .unwrap()
+        .execute_batch(
+            "UPDATE sync_state SET value = '0' WHERE key = 'capture_changes';
+             UPDATE tags SET updated_at = substr(updated_at, 1, length(updated_at) - 36)
+                 || '11111111-2222-4333-8444-555555555555';
+             UPDATE sync_state SET value = '1' WHERE key = 'capture_changes';",
+        )
+        .unwrap();
+    // The phone has an entry of its own: that one does go to the laptop.
+    Connection::open(&mine)
+        .unwrap()
+        .execute("INSERT INTO tags (name, color) VALUES ('mine', '#112233')", [])
+        .unwrap();
+    let (phone, laptop) = (service(&mine, "Phone"), service(&theirs, "Laptop"));
+    let address = format!("127.0.0.1:{}", laptop.port());
+    let code = laptop.open_pairing().unwrap().code;
+    let joined = phone.join(&address, &code).unwrap();
+    assert!(joined.received >= TAGS as u64);
+    assert_eq!(count(&mine, "tags"), TAGS + 1);
+    assert_eq!(count(&theirs, "tags"), TAGS + 1);
+    let laptop_row = &phone.peers().unwrap()[0];
+    assert!(laptop_row.last_sent < 10, "{} sent back", laptop_row.last_sent);
+    assert_eq!(laptop_row.pending, Some(0));
+}

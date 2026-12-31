@@ -141,6 +141,7 @@ This project adheres to Semantic Versioning.
 
 - Android: on a tablet a form keeps to the room over the keyboard, so its last fields and buttons can be reached while typing.
 - Every theme: the rows of a list stand out from their card, on the pure black background too, and every text is readable on a selected row. The green of income and the orange of warnings are a little darker in the light themes, in the PDF report as well.
+- Sync: the first load into an empty ledger is faster. Pages of changes are compressed before they are encrypted (14 MB became 1.2 MB on a made-up ledger of 14,000 operations), and the entries just taken are no longer sent back when a third device made them. Both devices need this build for the compression; older ones still sync.
 - Android: the suggestions of a category, a description and tags open between the field and the keyboard or over the field, and no longer cover the keyboard.
 - Buttons with a border are easier to see: the border has the color of that of a text field.
 - Light themes: pages are a little darker, so cards and the rows of the journal stand out from them.

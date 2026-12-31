@@ -26,15 +26,19 @@
 //! guest Wi-Fi) or a firewall still delivers its edits. `notify` remains
 //! for peers of an older build that have no `/v1/push`.
 
+use flate2::Compression;
+use flate2::read::DeflateDecoder;
+use flate2::write::DeflateEncoder;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use super::P2pResult;
 use super::crypto::{self, GroupKeys};
-use super::engine::{Change, SKIP, SyncEngine, TableCounts, stamp_device};
+use super::engine::{Change, Load, SKIP, SyncEngine, TableCounts, Versions, stamp_device};
 use super::http;
 use super::loading::{self, Track};
 use super::tls;
@@ -66,6 +70,10 @@ pub struct WireChange {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChangesPage {
     pub changes: Vec<WireChange>,
+    /// The changes in one piece ([`pack`]), for a peer that asked for that;
+    /// `changes` is empty then.
+    #[serde(default)]
+    pub packed: Option<String>,
     pub has_more: bool,
     pub next: i64,
     /// The serving ledger's base currency: amounts are stored in it, so
@@ -125,6 +133,52 @@ pub fn encrypt_change(keys: &GroupKeys, change: &Change) -> P2pResult<WireChange
         hlc: change.hlc.clone(),
         deleted: change.deleted,
     })
+}
+
+/// A packed page may not grow beyond what a page of single changes may be.
+const MAX_UNPACKED: u64 = super::http::MAX_RESPONSE_BODY as u64;
+
+fn page_aad(since: i64, next: i64) -> Vec<u8> {
+    format!("ledgera-page\u{1f}{since}\u{1f}{next}").into_bytes()
+}
+
+/// A page of the feed compressed and sealed as a whole. Sealed one by one the
+/// changes do not compress, and a whole ledger is about ten times as large.
+pub(crate) fn pack(
+    keys: &GroupKeys,
+    since: i64,
+    next: i64,
+    changes: &[Change],
+) -> P2pResult<String> {
+    let failed = |error: std::io::Error| error.to_string();
+    let numbered: Vec<(i64, &Change)> = changes
+        .iter()
+        .map(|change| (change.lseq, change))
+        .collect();
+    let mut deflated = DeflateEncoder::new(Vec::new(), Compression::fast());
+    let text = serde_json::to_vec(&numbered).map_err(|error| error.to_string())?;
+    deflated.write_all(&text).map_err(failed)?;
+    keys.seal_bytes(&deflated.finish().map_err(failed)?, &page_aad(since, next))
+}
+
+pub(crate) fn unpack(
+    keys: &GroupKeys,
+    since: i64,
+    next: i64,
+    packed: &str,
+) -> P2pResult<Vec<Change>> {
+    let deflated = keys.open_bytes(packed, &page_aad(since, next))?;
+    let mut text = Vec::new();
+    DeflateDecoder::new(deflated.as_slice())
+        .take(MAX_UNPACKED)
+        .read_to_end(&mut text)
+        .map_err(|error| error.to_string())?;
+    let numbered: Vec<(i64, Change)> =
+        serde_json::from_slice(&text).map_err(|error| error.to_string())?;
+    Ok(numbered
+        .into_iter()
+        .map(|(lseq, change)| Change { lseq, ..change })
+        .collect())
 }
 
 pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> {
@@ -494,9 +548,18 @@ impl PeerClient {
     }
 
     pub fn changes(&self, since: i64, limit: usize) -> P2pResult<ChangesPage> {
+        self.changes_as(since, limit, "")
+    }
+
+    /// The page packed, if the peer can: an older build sends single changes.
+    pub fn packed_changes(&self, since: i64, limit: usize) -> P2pResult<ChangesPage> {
+        self.changes_as(since, limit, "&packed=1")
+    }
+
+    fn changes_as(&self, since: i64, limit: usize, how: &str) -> P2pResult<ChangesPage> {
         let value = self.request(
             "GET",
-            &format!("/v1/changes?since={since}&limit={limit}"),
+            &format!("/v1/changes?since={since}&limit={limit}{how}"),
             None,
             true,
         )?;
@@ -652,6 +715,8 @@ struct PeerFeed<'a, P: Permit> {
     keys: &'a GroupKeys,
     permit: &'a P,
     start: Option<i64>,
+    /// What a whole load brought.
+    versions: Versions,
     track: Option<&'a Track<'a>>,
 }
 
@@ -704,15 +769,18 @@ impl<P: Permit> Place for PeerFeed<'_, P> {
 impl<P: Permit> Delivery for PeerFeed<'_, P> {
     fn fetch(&mut self, _engine: &SyncEngine, since: i64) -> P2pResult<Page> {
         self.start.get_or_insert(since);
-        let page = self.client.changes(since, PAGE_LIMIT)?;
+        let page = self.client.packed_changes(since, PAGE_LIMIT)?;
         Ok(Page {
             // Both devices hold the same key: a change that does not open is
             // damaged, and the page is refused as a whole.
-            changes: page
-                .changes
-                .iter()
-                .map(|item| decrypt_change(self.keys, item))
-                .collect::<P2pResult<_>>()?,
+            changes: match &page.packed {
+                Some(packed) => unpack(self.keys, since, page.next, packed)?,
+                None => page
+                    .changes
+                    .iter()
+                    .map(|item| decrypt_change(self.keys, item))
+                    .collect::<P2pResult<_>>()?,
+            },
             next: page.next,
             more: page.has_more,
             base_currency: page.base_currency,
@@ -722,6 +790,10 @@ impl<P: Permit> Delivery for PeerFeed<'_, P> {
 
     fn whole(&self) -> bool {
         true
+    }
+
+    fn whole_taken(&mut self, load: &Load) {
+        self.versions = load.versions();
     }
 
     fn loaded(&self, percent: Option<u8>) -> P2pResult<()> {
@@ -762,16 +834,18 @@ pub(crate) fn pull_counted(
     permit: &impl Permit,
     track: Option<&Track<'_>>,
     received: &mut TableCounts,
-) -> P2pResult<()> {
+) -> P2pResult<Versions> {
     let mut feed = PeerFeed {
         client,
         peer: PeerPlace(peer_id),
         keys,
         permit,
         start: None,
+        versions: Versions::new(),
         track,
     };
-    intake::take_all(engine, &mut feed, received)
+    intake::take_all(engine, &mut feed, received)?;
+    Ok(feed.versions)
 }
 
 pub fn pull(
@@ -802,22 +876,29 @@ pub fn push(
     keys: &GroupKeys,
 ) -> P2pResult<Option<usize>> {
     Ok(
-        push_counted(engine, client, keys, None, &Alone(DbLock::default()), None)?
+        push_counted(engine, client, keys, None, &Versions::new(), &Alone(DbLock::default()), None)?
             .map(|report| report.sent.values().map(|count| *count as usize).sum()),
     )
 }
 
 /// [`push`] with the changes counted by table. Versions that came from
-/// `peer_id` itself go back only as placeholders and are not counted. The
+/// `peer_id` itself, or that it has just `brought`, go back only as placeholders
+/// and are not counted: a ledger may hold years of entries made on a third
+/// device. The
 /// permit is asked before every page: a revoked device gets no other.
 pub(crate) fn push_counted(
     engine: &SyncEngine,
     client: &PeerClient,
     keys: &GroupKeys,
     peer_id: Option<&str>,
+    brought: &Versions,
     permit: &impl Permit,
     track: Option<&Track<'_>>,
 ) -> P2pResult<Option<PushReport>> {
+    let known = |uuid: &str, stamp: &str| {
+        peer_id.is_some_and(|peer| stamp_device(stamp) == peer)
+            || brought.get(uuid).is_some_and(|had| had == stamp)
+    };
     let base = permit.step(|_| {
         engine.ingest()?;
         engine.base_currency()
@@ -841,7 +922,7 @@ pub(crate) fn push_counted(
         let mut more = true;
         while more {
             let (changes, rest) =
-                permit.step(|_| engine.changes_since(next, PUSH_PAGE_LIMIT, peer_id))?;
+                permit.step(|_| engine.changes_unknown_to(next, PUSH_PAGE_LIMIT, &known))?;
             more = rest;
             for change in &changes {
                 if change.hlc.ends_with(SKIP) {
@@ -910,5 +991,42 @@ pub(crate) fn push_counted(
                 delivered = 0;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod pack_tests {
+    use super::*;
+
+    fn change(seq: i64) -> Change {
+        Change {
+            table: "records".into(),
+            uuid: format!("5a1c0f4e-0000-4000-8000-{seq:012}"),
+            hlc: format!("{seq:015}-0000-device"),
+            deleted: seq % 7 == 0,
+            payload: (seq % 7 != 0).then(|| json!({"v": 1, "fields": {"category": "Food", "note": seq}})),
+            lseq: seq,
+            base: (seq % 2 == 0).then(|| "base".into()),
+            changed: (seq % 2 == 0).then(|| vec!["note".into()]),
+        }
+    }
+
+    #[test]
+    fn a_packed_page_is_the_same_changes_in_a_fraction_of_the_bytes() {
+        let keys = GroupKeys::from_group_key(&[7; 32]).unwrap();
+        let changes: Vec<_> = (11..=510).map(change).collect();
+        let packed = pack(&keys, 10, 510, &changes).unwrap();
+        assert_eq!(unpack(&keys, 10, 510, &packed).unwrap(), changes);
+        let single: Vec<_> = changes
+            .iter()
+            .map(|change| encrypt_change(&keys, change).unwrap())
+            .collect();
+        assert!(packed.len() * 5 < serde_json::to_string(&single).unwrap().len());
+
+        // Neither another place in the feed nor another group's key opens it.
+        assert!(unpack(&keys, 0, 510, &packed).is_err());
+        assert!(unpack(&keys, 10, 511, &packed).is_err());
+        let others = GroupKeys::from_group_key(&[8; 32]).unwrap();
+        assert!(unpack(&others, 10, 510, &packed).is_err());
     }
 }
