@@ -1145,6 +1145,7 @@ Do not remind	Еске салмау
 Turn off encryption	Шифрлауды өшіру
 The ledger file is not encrypted: anyone who copies it can read it.	База файлы шифрланбаған: оны көшірген кез келген адам оқи алады.
 Encryption needs a system password store to keep the key, and this system has none. On Linux install the secret-tool program (package libsecret-tools) and a keyring, then restart Ledgera.	Шифрлау үшін кілт сақталатын жүйелік құпиясөз қоймасы керек, ал бұл жүйеде ол жоқ. Linux жүйесінде secret-tool бағдарламасын (libsecret-tools бумасы) және кілттер қоймасын орнатып, Ledgera-ны қайта іске қосыңыз.
+Encryption needs the secure storage of Android to keep the key, and it does not answer. Restart the device and try again.	Шифрлау үшін кілт сақталатын Android қорғалған қоймасы керек, ал ол жауап бермейді. Құрылғыны қайта жүктеп, қайталап көріңіз.
 Enter your recovery key	Қалпына келтіру кілтін енгізіңіз
 Your account already has a recovery key. The ledger will open with the same one, so there is only one to keep. Enter it whole.	Аккаунтыңызда қалпына келтіру кілті бар. База да сонымен ашылады, сондықтан тек біреуін сақтау керек. Оны толық енгізіңіз.
 Encrypt	Шифрлау
@@ -1155,9 +1156,12 @@ Make a new recovery key?	Жаңа қалпына келтіру кілтін ж�
 Do this when someone else may have seen the key. The ledger is encrypted anew, and the old key no longer opens it.	Кілтті басқа біреу көруі мүмкін болса, осылай жасаңыз. База қайта шифрланады, бұрынғы кілт оны енді ашпайды.
 Copies made before still open with the old key: keep it for them, or delete them.	Бұрын жасалған көшірмелер әлі де ескі кілтпен ашылады: оны солар үшін сақтаңыз немесе көшірмелерді жойыңыз.
 The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.	База файлы шифрланады. Құрылғыны, дискіні немесе файл көшірмесін алған адам оны оқи алмайды.
+The ledger file will be encrypted. Someone who takes the device or a copy of the file cannot read it.	База файлы шифрланады. Құрылғыны немесе файл көшірмесін алған адам оны оқи алмайды.
 Keep in mind	Есте сақтаңыз
 • This does not protect from someone at your unlocked device or a harmful program running under your account.	• Бұл құлыпталмаған құрылғыңыздағы адамнан және тіркелгіңізбен іске қосылған зиянды бағдарламадан қорғамайды.
+• This does not protect from someone who holds your unlocked device or a harmful app that has taken full control of it.	• Бұл құлыптан босатылған құрылғыңызды қолына алған адамнан және оны толық басқаруға алған зиянды қолданбадан қорғамайды.
 • The old open file: on an SSD its traces may be recoverable for a while.	• Бұрынғы ашық файл: SSD-де оның іздерін біраз уақыт қалпына келтіруге болады.
+• The old open file: its traces may stay in the storage of the device for a while. Other apps cannot reach them.	• Бұрынғы ашық файл: оның іздері құрылғы жадында біраз уақыт қалуы мүмкін. Басқа қолданбалар оларға жете алмайды.
 • Other devices of your sync group: protect the ledger on each of them.	• Синхрондау тобыңыздағы басқа құрылғылар: базаны әрқайсысында қорғаңыз.
 • Copies you saved to other folders before: delete them yourself.	• Бұрын басқа қалталарға сақтаған көшірмелер: оларды өзіңіз жойыңыз.
 You will get a recovery key. If you lose both it and this device, nobody can open the ledger.	Сіз қалпына келтіру кілтін аласыз. Оны да, осы құрылғыны да жоғалтсаңыз, базаны ешкім аша алмайды.

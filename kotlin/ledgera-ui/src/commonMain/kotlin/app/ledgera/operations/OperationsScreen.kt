@@ -291,7 +291,7 @@ fun OperationsScreen(
             scrollState = if (narrow) pageScrollState else null,
             create = if (viewOnly || state.selectiveDeleteMode) emptyList() else listOf(
                 PageAction("Add operation", enabled = state.wallets.isNotEmpty(), onClick = openCreate),
-                PageAction("Add transfer", enabled = state.wallets.size >= 2, onClick = openTransfer),
+                PageAction("Add transfer", enabled = state.wallets.isNotEmpty(), onClick = openTransfer),
             ),
             menu = if (state.selectiveDeleteMode) emptyList() else menu,
             phoneToolbar = selection.takeIf { state.selectiveDeleteMode },
@@ -301,7 +301,7 @@ fun OperationsScreen(
                 } else {
                     WhenEditable {
                         Button(onClick = openCreate, enabled = state.wallets.isNotEmpty()) { LText("Add operation") }
-                        OutlinedButton(onClick = openTransfer, enabled = state.wallets.size >= 2) { LText("Add transfer") }
+                        OutlinedButton(onClick = openTransfer, enabled = state.wallets.isNotEmpty()) { LText("Add transfer") }
                     }
                     MoreActionsButton(menu)
                 }
@@ -449,7 +449,10 @@ fun OperationsScreen(
             onCancel = { showCreateDialog = false },
         )
     }
-    if (showTransferDialog && walletsRead) {
+    if (showTransferDialog && walletsRead && !canTransfer(state.wallets)) {
+        // The form would be of no use: say what is missing instead.
+        TransferNeedsWalletsDialog(onClose = { showTransferDialog = false })
+    } else if (showTransferDialog && walletsRead) {
         CreateTransferDialog(
             wallets = state.wallets,
             baseCurrency = state.baseCurrency,
@@ -608,12 +611,12 @@ private fun WalletBalancesCard(
                             WalletBadge(wallet, 28.dp)
                             Text(
                                 wallet.name.systemDisplayName(),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                         // Amount before the sparkline: sparklines line up in one right-hand column,
-                        // and the unweighted amount squeezes the name into an ellipsis instead.
+                        // and the unweighted amount squeezes the name into a second line instead.
                         if (wallet.missingRates.isEmpty()) {
                             Text(
                                 "${wallet.balance.regionAmount()} ${wallet.balance.currency}",
@@ -639,6 +642,19 @@ private fun WalletBalancesCard(
             }
         }
     }
+}
+
+/** A transfer goes from one wallet to another. */
+internal fun canTransfer(wallets: List<WalletOption>): Boolean = wallets.size >= 2
+
+@Composable
+private fun TransferNeedsWalletsDialog(onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { LText("Add transfer") },
+        text = { LText("At least two active wallets are required to create a transfer.") },
+        confirmButton = { Button(onClick = onClose) { LText("Got it") } },
+    )
 }
 
 @Composable
@@ -757,25 +773,18 @@ private fun CreateTransferDialog(
                 }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
-                if (wallets.size < 2) {
-                    LErrorText(
-                        "At least two active wallets are required to create a transfer.",
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                } else {
-                    WalletSelector(wallets, fromWalletId, label = "From wallet", onSelected = { wallet ->
-                        fromWalletId = wallet.id
-                        currency = wallet.currency
-                        commissionCurrency = wallet.currency
-                        if (toWalletId == wallet.id) {
-                            toWalletId = wallets.firstOrNull { it.id != wallet.id }?.id ?: 0L
-                        }
-                    })
-                    WalletSelector(wallets, toWalletId, label = "To wallet", onSelected = { wallet ->
-                        toWalletId = wallet.id
-                        if (wallet.currency == sourceWallet?.currency) currency = wallet.currency
-                    })
-                }
+                WalletSelector(wallets, fromWalletId, label = "From wallet", onSelected = { wallet ->
+                    fromWalletId = wallet.id
+                    currency = wallet.currency
+                    commissionCurrency = wallet.currency
+                    if (toWalletId == wallet.id) {
+                        toWalletId = wallets.firstOrNull { it.id != wallet.id }?.id ?: 0L
+                    }
+                })
+                WalletSelector(wallets, toWalletId, label = "To wallet", onSelected = { wallet ->
+                    toWalletId = wallet.id
+                    if (wallet.currency == sourceWallet?.currency) currency = wallet.currency
+                })
                 LedgerDateField(
                     modifier = dialogFieldModifier(),
                     value = date,

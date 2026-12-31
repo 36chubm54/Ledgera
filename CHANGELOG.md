@@ -214,6 +214,9 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- "Add transfer" with a single wallet says that two active wallets are needed. It stood disabled without a word, and the shortcut opened a form that could not be saved.
+- Android: "Protect the ledger" speaks of the device and its apps. It told of disks, an SSD and "your account", which is about a computer.
+- The name of a wallet beside the journal goes on to a second line instead of being cut ("Основной кошел…") when a large amount leaves it little room.
 - Budgets: a budget for the category "Mandatory" counts mandatory payments by itself. Without "Include mandatory" it always stayed at zero, without a word (Tkinter does so too). The form says whether such payments count.
 - Forms: a category, a note or a tag typed in full is no longer suggested once more; the suggestion covered the next field and took its tap.
 - A profile in the archive shows an operation or a transfer as text with "Close", not as a form with "Cancel" that looks as if it could be filled in.

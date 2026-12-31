@@ -1145,6 +1145,7 @@ Do not remind	Не напоминать
 Turn off encryption	Выключить шифрование
 The ledger file is not encrypted: anyone who copies it can read it.	Файл базы не зашифрован: любой, кто его скопирует, сможет его прочитать.
 Encryption needs a system password store to keep the key, and this system has none. On Linux install the secret-tool program (package libsecret-tools) and a keyring, then restart Ledgera.	Для шифрования нужно системное хранилище паролей, где лежит ключ, а в этой системе его нет. В Linux установите программу secret-tool (пакет libsecret-tools) и связку ключей, затем перезапустите Ledgera.
+Encryption needs the secure storage of Android to keep the key, and it does not answer. Restart the device and try again.	Для шифрования нужно защищённое хранилище Android, где лежит ключ, а оно не отвечает. Перезагрузите устройство и попробуйте снова.
 Enter your recovery key	Введите ключ восстановления
 Your account already has a recovery key. The ledger will open with the same one, so there is only one to keep. Enter it whole.	У вашего аккаунта уже есть ключ восстановления. База будет открываться им же, поэтому хранить нужно только один. Введите его целиком.
 Encrypt	Зашифровать
@@ -1155,9 +1156,12 @@ Make a new recovery key?	Создать новый ключ восстановл
 Do this when someone else may have seen the key. The ledger is encrypted anew, and the old key no longer opens it.	Сделайте это, если ключ мог увидеть кто-то другой. База шифруется заново, и прежний ключ её больше не откроет.
 Copies made before still open with the old key: keep it for them, or delete them.	Копии, сделанные раньше, по-прежнему открываются старым ключом: сохраните его для них или удалите их.
 The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.	Файл базы будет зашифрован. Тот, кто заберёт устройство, диск или копию файла, не сможет его прочитать.
+The ledger file will be encrypted. Someone who takes the device or a copy of the file cannot read it.	Файл базы будет зашифрован. Тот, кто заберёт устройство или копию файла, не сможет его прочитать.
 Keep in mind	Имейте в виду
 • This does not protect from someone at your unlocked device or a harmful program running under your account.	• Это не защищает от человека за вашим незаблокированным устройством и от вредоносной программы под вашей учётной записью.
+• This does not protect from someone who holds your unlocked device or a harmful app that has taken full control of it.	• Это не защищает от человека, у которого в руках ваше разблокированное устройство, и от вредоносного приложения, получившего полный контроль над ним.
 • The old open file: on an SSD its traces may be recoverable for a while.	• Прежний открытый файл: на SSD его следы какое-то время можно восстановить.
+• The old open file: its traces may stay in the storage of the device for a while. Other apps cannot reach them.	• Прежний открытый файл: его следы могут какое-то время оставаться в памяти устройства. Другим приложениям они недоступны.
 • Other devices of your sync group: protect the ledger on each of them.	• Другие устройства вашей группы синхронизации: защитите базу на каждом из них.
 • Copies you saved to other folders before: delete them yourself.	• Копии, которые вы раньше сохранили в другие папки: удалите их сами.
 You will get a recovery key. If you lose both it and this device, nobody can open the ledger.	Вы получите ключ восстановления. Если потерять и его, и это устройство, базу не откроет никто.

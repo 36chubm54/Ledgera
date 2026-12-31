@@ -84,7 +84,7 @@ internal fun ProtectionSection(viewModel: ProtectionViewModel, fileActions: Sett
             LText("The ledger file is not encrypted: anyone who copies it can read it.")
             if (!state.storeAvailable) {
                 LText(
-                    "Encryption needs a system password store to keep the key, and this system has none. On Linux install the secret-tool program (package libsecret-tools) and a keyring, then restart Ledgera.",
+                    noKeyStore(),
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.warning,
                 )
@@ -166,14 +166,43 @@ private fun ProtectionFeedback(state: ProtectionUiState) {
     FormErrors(state.error)
 }
 
+// A phone keeps the ledger where only Ledgera reaches it and the key in the Android Keystore, so
+// what is said of disks, accounts and password stores is only for a computer.
+
+internal fun encryptionPromise(folderInReach: Boolean = LedgerFolderInReach): String =
+    if (folderInReach) {
+        "The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it."
+    } else {
+        "The ledger file will be encrypted. Someone who takes the device or a copy of the file cannot read it."
+    }
+
+internal fun noKeyStore(folderInReach: Boolean = LedgerFolderInReach): String =
+    if (folderInReach) {
+        "Encryption needs a system password store to keep the key, and this system has none. On Linux install the secret-tool program (package libsecret-tools) and a keyring, then restart Ledgera."
+    } else {
+        "Encryption needs the secure storage of Android to keep the key, and it does not answer. Restart the device and try again."
+    }
+
+internal fun whatStaysReadable(folderInReach: Boolean = LedgerFolderInReach): List<String> = listOf(
+    if (folderInReach) {
+        "• This does not protect from someone at your unlocked device or a harmful program running under your account."
+    } else {
+        "• This does not protect from someone who holds your unlocked device or a harmful app that has taken full control of it."
+    },
+    if (folderInReach) {
+        "• The old open file: on an SSD its traces may be recoverable for a while."
+    } else {
+        "• The old open file: its traces may stay in the storage of the device for a while. Other apps cannot reach them."
+    },
+    "• Other devices of your sync group: protect the ledger on each of them.",
+    "• Copies you saved to other folders before: delete them yourself.",
+)
+
 /** What encryption does not do; said before every way of turning it on. */
 @Composable
 private fun WhatStaysReadable() {
     LText("Keep in mind", style = MaterialTheme.typography.titleSmall)
-    LText("• This does not protect from someone at your unlocked device or a harmful program running under your account.")
-    LText("• The old open file: on an SSD its traces may be recoverable for a while.")
-    LText("• Other devices of your sync group: protect the ledger on each of them.")
-    LText("• Copies you saved to other folders before: delete them yourself.")
+    whatStaysReadable().forEach { LText(it) }
 }
 
 @Composable
@@ -191,7 +220,7 @@ private fun AboutDialog(renew: Boolean, state: ProtectionUiState, viewModel: Pro
                     LText("Do this when someone else may have seen the key. The ledger is encrypted anew, and the old key no longer opens it.")
                     LText("Copies made before still open with the old key: keep it for them, or delete them.")
                 } else {
-                    LText("The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.")
+                    LText(encryptionPromise())
                     WhatStaysReadable()
                     LText("You will get a recovery key. If you lose both it and this device, nobody can open the ledger.")
                 }
@@ -214,7 +243,7 @@ private fun SharedKeyDialog(state: ProtectionUiState, viewModel: ProtectionViewM
                 Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(viewModel::close, encrypt),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
-                LText("The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.")
+                LText(encryptionPromise())
                 WhatStaysReadable()
                 LText("Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.")
             }

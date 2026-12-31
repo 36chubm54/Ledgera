@@ -1145,6 +1145,7 @@ Do not remind	Do not remind
 Turn off encryption	Turn off encryption
 The ledger file is not encrypted: anyone who copies it can read it.	The ledger file is not encrypted: anyone who copies it can read it.
 Encryption needs a system password store to keep the key, and this system has none. On Linux install the secret-tool program (package libsecret-tools) and a keyring, then restart Ledgera.	Encryption needs a system password store to keep the key, and this system has none. On Linux install the secret-tool program (package libsecret-tools) and a keyring, then restart Ledgera.
+Encryption needs the secure storage of Android to keep the key, and it does not answer. Restart the device and try again.	Encryption needs the secure storage of Android to keep the key, and it does not answer. Restart the device and try again.
 Enter your recovery key	Enter your recovery key
 Your account already has a recovery key. The ledger will open with the same one, so there is only one to keep. Enter it whole.	Your account already has a recovery key. The ledger will open with the same one, so there is only one to keep. Enter it whole.
 Encrypt	Encrypt
@@ -1155,9 +1156,12 @@ Make a new recovery key?	Make a new recovery key?
 Do this when someone else may have seen the key. The ledger is encrypted anew, and the old key no longer opens it.	Do this when someone else may have seen the key. The ledger is encrypted anew, and the old key no longer opens it.
 Copies made before still open with the old key: keep it for them, or delete them.	Copies made before still open with the old key: keep it for them, or delete them.
 The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.	The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.
+The ledger file will be encrypted. Someone who takes the device or a copy of the file cannot read it.	The ledger file will be encrypted. Someone who takes the device or a copy of the file cannot read it.
 Keep in mind	Keep in mind
 • This does not protect from someone at your unlocked device or a harmful program running under your account.	• This does not protect from someone at your unlocked device or a harmful program running under your account.
+• This does not protect from someone who holds your unlocked device or a harmful app that has taken full control of it.	• This does not protect from someone who holds your unlocked device or a harmful app that has taken full control of it.
 • The old open file: on an SSD its traces may be recoverable for a while.	• The old open file: on an SSD its traces may be recoverable for a while.
+• The old open file: its traces may stay in the storage of the device for a while. Other apps cannot reach them.	• The old open file: its traces may stay in the storage of the device for a while. Other apps cannot reach them.
 • Other devices of your sync group: protect the ledger on each of them.	• Other devices of your sync group: protect the ledger on each of them.
 • Copies you saved to other folders before: delete them yourself.	• Copies you saved to other folders before: delete them yourself.
 You will get a recovery key. If you lose both it and this device, nobody can open the ledger.	You will get a recovery key. If you lose both it and this device, nobody can open the ledger.
