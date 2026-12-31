@@ -1,5 +1,8 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.Caption
+import app.ledgera.ui.SectionCard
+import app.ledgera.model.AutomaticBackup
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.LocalTextStyle
@@ -426,6 +429,15 @@ fun SettingsScreen(
 
     if (showCreateWalletDialog) {
         CreateWalletDialog(
+                LaunchedEffect(Unit) { viewModel.readAutomaticBackups() }
+                AutomaticBackupsSection(
+                    copies = state.automaticBackups,
+                    loading = state.loading,
+                    onRestore = { viewModel.previewBackup(it.path) },
+                    onSave = { copy ->
+                        fileActions.saveBackupPath(copy.protected) { target -> viewModel.saveAutomaticBackup(copy, target) }
+                    },
+                )
             baseCurrency = state.baseCurrency,
             supportedCurrencies = state.supportedCurrencies,
             engineError = state.error,
@@ -821,6 +833,34 @@ private fun CurrencySection(
     onSetBase: (String) -> Unit,
     onRefresh: () -> Unit,
     onShowHistory: () -> Unit,
+/** Not there without a copy: most people never replace their entries. */
+@Composable
+internal fun AutomaticBackupsSection(
+    copies: List<AutomaticBackup>,
+    loading: Boolean,
+    onRestore: (AutomaticBackup) -> Unit,
+    onSave: (AutomaticBackup) -> Unit,
+) {
+    if (copies.isEmpty()) return
+    SectionCard("Entries before replacement") {
+        Caption("Copies that Ledgera made by itself before the data of a sync group replaced your entries")
+        copies.forEach { copy ->
+            AdaptiveRow(
+                Modifier.fillMaxWidth(),
+                leading = { Text(DateValidation.formatMoment(copy.madeAt)) },
+                trailing = {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action)) {
+                        WhenEditable {
+                            TextButton(onClick = { onRestore(copy) }, enabled = !loading) { LText("Restore") }
+                        }
+                        TextButton(onClick = { onSave(copy) }, enabled = !loading) { LText("Save to a file") }
+                    }
+                },
+            )
+        }
+    }
+}
+
 ) {
     val localization = LocalAppLocalization.current
     var requestedBase by remember(baseCurrency) { mutableStateOf(baseCurrency) }

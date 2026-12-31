@@ -1,5 +1,6 @@
 package app.ledgera.bridge
 
+import app.ledgera.model.AutomaticBackup
 import app.ledgera.model.CreateOperationRequest
 import app.ledgera.model.ReportPdfPalette
 import app.ledgera.model.CreateDebtRequest
@@ -298,6 +299,9 @@ interface SettingsEngine : LedgerSource {
     /** [secret]: the password or the recovery key of a protected backup, asked for by BackupSecretException. */
     suspend fun previewFullBackup(path: String, secret: String? = null): FullBackupResult = error("Full backup preview is unavailable")
     suspend fun importFullBackup(path: String, secret: String? = null): FullBackupResult = error("Full backup restore is unavailable")
+    /** The copies of entries that the data of a sync group replaced, the newest first. */
+    suspend fun automaticBackups(): List<AutomaticBackup> = emptyList()
+    suspend fun saveAutomaticBackup(path: String, target: String): Unit = error("Full backup export is unavailable")
     /** With a [password] the copy is protected; one of an encrypted ledger opens with its recovery key too. */
     suspend fun exportFullBackup(path: String, password: String? = null): FullBackupResult = error("Full backup export is unavailable")
 

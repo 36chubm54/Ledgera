@@ -1620,3 +1620,11 @@ No assets yet. Add a deposit, a home or a car to count it in your net worth.	А�
 Loading was cancelled. This device is as it was before.	Загрузка отменена. На этом устройстве всё осталось как было.
 The ledger of {name} has not arrived: its loading was cancelled.	Учёт с устройства {name} не пришёл: загрузка отменена.
 Cancelling…	Отменяем…
+Entries before replacement	Записи до замены
+Copies that Ledgera made by itself before the data of a sync group replaced your entries	Копии, которые Ledgera сделала сама перед тем, как данные группы синхронизации заменили ваши записи
+Save to a file	Сохранить в файл
+The copy was saved to {path}	Копия сохранена в {path}
+This copy is no longer there	Этой копии больше нет
+Joined the group of {name}. Your previous entries are kept: Settings, Data	Устройство присоединилось к группе {name}. Прежние записи сохранены: «Настройки», «Данные»
+Joined the group of {name}. Your previous entries are kept: Settings, Data. The ledger is still on its way: keep both devices on, it arrives by itself	Устройство присоединилось к группе {name}. Прежние записи сохранены: «Настройки», «Данные». Учёт ещё не загружен: держите оба устройства включёнными, он придёт сам
+Restored with the recovery key. Your previous entries are kept: Settings, Data. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Прежние записи сохранены: «Настройки», «Данные». Учёт придёт, когда другое устройство аккаунта будет в сети

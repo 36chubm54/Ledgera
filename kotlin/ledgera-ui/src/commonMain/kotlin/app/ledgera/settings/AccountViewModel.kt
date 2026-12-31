@@ -654,14 +654,8 @@ class AccountViewModel(
                 joinOpen = false,
                 recoveryKeyState = null,
                 notice = when {
-                    byRecovery && backup != null ->
-                        "Restored with the recovery key. Your previous entries were saved to $backup. The ledger arrives when another device of the account goes online"
-                    byRecovery ->
-                        "Restored with the recovery key. The ledger arrives when another device of the account goes online"
-                    result.unfinished && backup != null ->
-                        "Joined the group of ${result.peerName}. Your previous entries were saved to $backup. The ledger is still on its way: keep both devices on, it arrives by itself"
-                    result.unfinished ->
-                        "Joined the group of ${result.peerName}. The ledger is still on its way: keep both devices on, it arrives by itself"
+                    byRecovery -> recoveredNotice(backup)
+                    result.unfinished -> unfinishedNotice(result.peerName, backup)
                     else -> joinedNotice(result.peerName, backup)
                 },
             )

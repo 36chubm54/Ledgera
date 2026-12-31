@@ -460,6 +460,15 @@ data class WalletDeleteResult(
     val action: String,
 )
 
+/** A copy the app made by itself of entries that the data of a sync group replaced. */
+data class AutomaticBackup(
+    val path: String,
+    /** Unix time (s). */
+    val madeAt: Long,
+    /** It opens with the key of its ledger, elsewhere with its recovery key. */
+    val protected: Boolean,
+)
+
 data class FullBackupResult(
     val path: String,
     /** Rows of all tables, most of which the person has never seen. */

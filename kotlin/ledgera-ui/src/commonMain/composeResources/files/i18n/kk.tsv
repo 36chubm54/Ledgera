@@ -1620,3 +1620,11 @@ No assets yet. Add a deposit, a home or a car to count it in your net worth.	Ә�
 Loading was cancelled. This device is as it was before.	Жүктеу тоқтатылды. Бұл құрылғыда бәрі бұрынғыдай қалды.
 The ledger of {name} has not arrived: its loading was cancelled.	{name} құрылғысындағы есеп келмеді: жүктеу тоқтатылды.
 Cancelling…	Тоқтатылуда…
+Entries before replacement	Ауыстыруға дейінгі жазбалар
+Copies that Ledgera made by itself before the data of a sync group replaced your entries	Синхрондау тобының деректері жазбаларыңызды ауыстырмас бұрын Ledgera өзі жасаған көшірмелер
+Save to a file	Файлға сақтау
+The copy was saved to {path}	Көшірме {path} файлына сақталды
+This copy is no longer there	Бұл көшірме енді жоқ
+Joined the group of {name}. Your previous entries are kept: Settings, Data	{name} тобына қосылды. Бұрынғы жазбалар сақталды: «Баптаулар», «Деректер»
+Joined the group of {name}. Your previous entries are kept: Settings, Data. The ledger is still on its way: keep both devices on, it arrives by itself	{name} тобына қосылды. Бұрынғы жазбалар сақталды: «Баптаулар», «Деректер». Есеп әлі жүктелген жоқ: екі құрылғыны да қосулы ұстаңыз, ол өзі келеді
+Restored with the recovery key. Your previous entries are kept: Settings, Data. The ledger arrives when another device of the account goes online	Қалпына келтіру кілтімен қалпына келтірілді. Бұрынғы жазбалар сақталды: «Баптаулар», «Деректер». Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді
