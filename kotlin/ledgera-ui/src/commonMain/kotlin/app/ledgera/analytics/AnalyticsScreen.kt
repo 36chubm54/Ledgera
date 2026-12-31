@@ -1,5 +1,6 @@
 package app.ledgera.analytics
 
+import androidx.compose.foundation.layout.heightIn
 import app.ledgera.ui.Caption
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.luminance
@@ -372,7 +373,7 @@ private fun InfographicsSection(
                     }
                     InfographicCard("Daily cashflow", Modifier.weight(1f).fillMaxHeight()) {
                         SelectorRow("Month", dailyMonth.ifEmpty { months.lastOrNull().orEmpty() }, months, onDailyMonthChange, onRefresh)
-                        CashflowChart(daily, onOpenRecords, labelStep = 3, chartHeight = 260.dp)
+                        CashflowChart(daily, onOpenRecords, labelStep = 3, chartHeight = 260.dp - ChartAmountsHeight)
                     }
                 }
             }
@@ -693,6 +694,9 @@ internal class CashflowBar(
     val expensesFilter: OperationFilter?,
 )
 
+/** The line under a cashflow chart with the amounts of the chosen bar. */
+internal val ChartAmountsHeight = 24.dp
+
 private fun barIndex(x: Float, width: Int, count: Int): Int = (x / width * count).toInt().coerceIn(0, count - 1)
 
 @Composable
@@ -791,28 +795,28 @@ internal fun CashflowChart(
                 )
             }
             }
-            selectedIndex?.let { index ->
-                rows.getOrNull(index)?.let { row ->
-                    val localization = LocalAppLocalization.current
-                    val style = MaterialTheme.typography.bodySmall
-                    FlowRow(
-                        Modifier.fillMaxWidth().padding(top = LedgeraSpacing.sm),
-                        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
-                    ) {
-                        Text(row.label, style = style)
-                        FigureText(
-                            "${localization.text("Income")}: ${row.income.regionAmount()}",
-                            row.incomeFilter,
-                            onOpenRecords,
-                            style = style,
-                        )
-                        FigureText(
-                            "${localization.text("Expenses")}: ${row.expenses.regionAmount()}",
-                            row.expensesFilter,
-                            onOpenRecords,
-                            style = style,
-                        )
-                    }
+        }
+        // Under the chart, not over it, where the bars would run into the amounts. The room is there from
+        // the start, so nothing moves when the pointer comes.
+        Box(Modifier.fillMaxWidth().heightIn(min = ChartAmountsHeight), contentAlignment = Alignment.CenterStart) {
+            val style = MaterialTheme.typography.bodySmall
+            val row = selectedIndex?.let(rows::getOrNull)
+            if (row != null) {
+                val localization = LocalAppLocalization.current
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
+                    Text(row.label, style = style)
+                    FigureText(
+                        "${localization.text("Income")}: ${row.income.regionAmount()}",
+                        row.incomeFilter,
+                        onOpenRecords,
+                        style = style,
+                    )
+                    FigureText(
+                        "${localization.text("Expenses")}: ${row.expenses.regionAmount()}",
+                        row.expensesFilter,
+                        onOpenRecords,
+                        style = style,
+                    )
                 }
             }
         }
@@ -888,7 +892,7 @@ private fun ChartLabels(
 
 @Composable
 private fun LegendDot(color: Color, label: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp)) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawCircle(color) }
         }
