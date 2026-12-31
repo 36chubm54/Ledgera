@@ -783,6 +783,10 @@ impl Place for PeerPlace<'_> {
     ) -> P2pResult<()> {
         engine.save_peer(self.0, None, Some(through), None)
     }
+
+    fn read_again(&self, engine: &SyncEngine) -> P2pResult<()> {
+        engine.read_peer_again(self.0)
+    }
 }
 
 impl<P: Permit> Permit for PeerFeed<'_, P> {
@@ -808,6 +812,10 @@ impl<P: Permit> Place for PeerFeed<'_, P> {
         quiet: bool,
     ) -> P2pResult<()> {
         self.peer.moved(engine, held, through, quiet)
+    }
+
+    fn read_again(&self, engine: &SyncEngine) -> P2pResult<()> {
+        self.peer.read_again(engine)
     }
 }
 
@@ -940,10 +948,6 @@ pub(crate) fn push_counted(
     permit: &impl Permit,
     track: Option<&Track<'_>>,
 ) -> P2pResult<Option<PushReport>> {
-    let known = |uuid: &str, stamp: &str| {
-        peer_id.is_some_and(|peer| stamp_device(stamp) == peer)
-            || brought.get(uuid).is_some_and(|had| had == stamp)
-    };
     let base = permit.step(|_| {
         engine.ingest()?;
         engine.base_currency()
@@ -954,7 +958,7 @@ pub(crate) fn push_counted(
     let mut total = TableCounts::new();
     let mut gaps = 0;
     // The peer has nothing yet: it writes all of it down at the last page.
-    let whole = cursor == 0;
+    let mut whole = cursor == 0;
     let mut delivered = 0;
     loop {
         // Versions the peer wrote itself and other placeholders only move its
@@ -965,6 +969,12 @@ pub(crate) fn push_counted(
         let mut sent = TableCounts::new();
         let mut next = cursor;
         let mut more = true;
+        // From the start the peer gets its own versions too: it may have lost
+        // them (see `Place::read_again`).
+        let known = |uuid: &str, stamp: &str| {
+            (!whole && peer_id.is_some_and(|peer| stamp_device(stamp) == peer))
+                || brought.get(uuid).is_some_and(|had| had == stamp)
+        };
         while more {
             let (changes, rest) =
                 permit.step(|_| engine.changes_unknown_to(next, PUSH_PAGE_LIMIT, &known))?;
@@ -1033,6 +1043,7 @@ pub(crate) fn push_counted(
                     return Err("a peer keeps losing this device's changes; try again later".into());
                 }
                 cursor = from;
+                whole = from == 0;
                 delivered = 0;
             }
         }

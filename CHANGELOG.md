@@ -216,6 +216,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync: a deletion of many operations by another device took several times longer than loading them.
+- Sync: after the ledger file was put back by hand from an older copy, entries this device had made later did not come back from the other devices.
 - A device that cancelled its first load stayed among the paired devices of the one that gave the ledger, sometimes with a message that it had changed the sync key.
 - "Entries before replacement": copies made within one minute show the seconds, so they can be told apart.
 - The form of an operation names the categories of the program ("Комиссия", "Обязательные") in the language of the app, as the journal does. It showed "Commission".

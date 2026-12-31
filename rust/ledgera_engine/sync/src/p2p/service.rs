@@ -850,6 +850,7 @@ impl Shared {
         let pass = Pass { shared: self, keys };
         pass.step(|_| {
             let engine = SyncEngine::attach(&self.db_path)?;
+            engine.notice_older_copy(peer, since)?;
             engine.ingest()?;
             // From 0 the peer starts over (it joined or replaced its ledger):
             // it gets its own versions back too.
@@ -2045,6 +2046,9 @@ impl P2pService {
                 self.shared.forget_old_group();
             }
             let engine = SyncEngine::attach(&self.shared.db_path)?;
+            // From the start, also in the same group: a code is entered again when
+            // something is missing here.
+            engine.read_peer_again(&answer.device_id)?;
             engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
             if let Some(cert) = &answer.cert {
                 self.shared.save_pin(&engine, &answer.device_id, cert)?;

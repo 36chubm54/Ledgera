@@ -69,6 +69,12 @@ pub(crate) trait Place {
         through: i64,
         quiet: bool,
     ) -> P2pResult<()>;
+
+    /// The other side holds versions made here that this ledger has lost (its
+    /// file is an older copy): the feed is to be read from its start.
+    fn read_again(&self, _engine: &SyncEngine) -> P2pResult<()> {
+        Ok(())
+    }
 }
 
 /// A page of somebody's feed, opened with the group key.
@@ -144,6 +150,9 @@ pub(crate) fn accept(
     };
     let through = page.next.max(place.through(engine)?);
     place.moved(engine, held, through, quiet)?;
+    if engine.has_lost(&page.changes)? {
+        place.read_again(engine)?;
+    }
     Ok(received)
 }
 
@@ -226,14 +235,14 @@ pub(crate) fn take_all(
     feed: &mut impl Delivery,
     received: &mut TableCounts,
 ) -> P2pResult<()> {
-    if feed.whole() && feed.step(|_| feed.through(engine))? == 0 {
-        for (table, count) in take_whole(engine, feed, 0, None)? {
-            *received.entry(table).or_default() += count;
-        }
-        return Ok(());
-    }
     loop {
         let since = feed.step(|_| feed.through(engine))?;
+        if feed.whole() && since == 0 {
+            for (table, count) in take_whole(engine, feed, 0, None)? {
+                *received.entry(table).or_default() += count;
+            }
+            return Ok(());
+        }
         let page = feed.fetch(engine, since)?;
         if page.more && page.next <= since {
             // The other side claims more but stays where it is: stop instead
@@ -251,7 +260,9 @@ pub(crate) fn take_all(
             *received.entry(table).or_default() += count;
         }
         feed.taken(since, &page)?;
-        if !page.more {
+        // From the start then, see `Place::read_again`.
+        let again = feed.whole() && feed.step(|_| feed.through(engine))? == 0;
+        if !page.more && !again {
             return Ok(());
         }
     }
