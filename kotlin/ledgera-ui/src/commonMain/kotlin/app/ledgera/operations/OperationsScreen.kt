@@ -406,6 +406,7 @@ fun OperationsScreen(
             tagSuggestions = state.tags,
             tagColors = state.tagColors,
             tagPalette = state.tagPalette,
+            engineError = state.error,
             touched = state.formTouched,
             changedElsewhere = state.changedElsewhere,
             onTakeChangedVersion = viewModel::takeChangedVersion,
@@ -814,7 +815,7 @@ private fun CreateOperationDialog(
     var category by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
-    var selectedTagColors by remember { mutableStateOf(tagColors) }
+    var chosenTagColors by remember { mutableStateOf(emptyMap<String, String>()) }
     var walletId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: 0L) }
     var currency by remember { mutableStateOf(baseCurrency) }
 
@@ -849,7 +850,7 @@ private fun CreateOperationDialog(
         category = category,
         note = note,
         tags = OperationValidation.parseTags(tags),
-        tagColors = selectedTagColors,
+        tagColors = tagColors + chosenTagColors,
     )
     fun submitOperation() = onSubmit(request)
 
@@ -875,7 +876,8 @@ private fun CreateOperationDialog(
                     expenseNoteSuggestions
                 },
                 tagSuggestions = tagSuggestions,
-                tagColors = selectedTagColors,
+                tagColors = tagColors,
+                chosenTagColors = chosenTagColors,
                 tagPalette = tagPalette,
                 validationError = validationError,
                 engineError = engineError,
@@ -886,7 +888,7 @@ private fun CreateOperationDialog(
                 onNoteChanged = { note = it },
                 onTagsChanged = { tags = it },
                 onTagColorChanged = { name, color ->
-                    selectedTagColors = selectedTagColors + (name.lowercase() to color)
+                    chosenTagColors = chosenTagColors + (name.lowercase() to color)
                 },
                 onWalletChanged = { wallet ->
                     walletId = wallet.id
@@ -930,6 +932,7 @@ private fun CreateOperationForm(
     noteSuggestions: List<String>,
     tagSuggestions: List<String>,
     tagColors: Map<String, String>,
+    chosenTagColors: Map<String, String>,
     tagPalette: List<String>,
     validationError: String?,
     engineError: String?,
@@ -1028,6 +1031,7 @@ private fun CreateOperationForm(
             suggestions = tagSuggestions,
             menuWidth = DialogContentWidth,
             tagColors = tagColors,
+            chosenColors = chosenTagColors,
             palette = tagPalette,
             onTagColorChanged = onTagColorChanged,
         )
@@ -1047,6 +1051,7 @@ private fun EditOperationDialog(
     tagSuggestions: List<String>,
     tagColors: Map<String, String>,
     tagPalette: List<String>,
+    engineError: String?,
     touched: Boolean,
     changedElsewhere: Boolean,
     onTakeChangedVersion: () -> Unit,
@@ -1093,12 +1098,12 @@ private fun EditOperationDialog(
                         expenseNoteSuggestions
                     },
                     tagSuggestions = tagSuggestions,
-                    tagColors = draft.tagColors.ifEmpty { tagColors },
+                    tagColors = tagColors,
                     tagPalette = tagPalette,
                     initialFocus = initialFocus,
                     onDraftChanged = onDraftChanged,
                 )
-                FormProblem(validationError)
+                if (engineError != null) FormErrors(engineError) else FormProblem(validationError)
             }
         },
         confirmButton = {
@@ -1198,6 +1203,7 @@ private fun EditOperationFields(
             suggestions = tagSuggestions,
             menuWidth = DialogContentWidth,
             tagColors = tagColors,
+            chosenColors = draft.tagColors,
             palette = tagPalette,
             onTagColorChanged = { name, color ->
                 onDraftChanged(draft.copy(tagColors = draft.tagColors + (name.lowercase() to color)))

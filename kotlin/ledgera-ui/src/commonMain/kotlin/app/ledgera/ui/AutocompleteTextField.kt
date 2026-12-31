@@ -159,6 +159,7 @@ fun TagAutocompleteField(
     menuWidth: Dp? = null,
     maxSuggestions: Int = 6,
     tagColors: Map<String, String> = emptyMap(),
+    chosenColors: Map<String, String> = emptyMap(),
     palette: List<String> = emptyList(),
     onTagColorChanged: (String, String) -> Unit = { _, _ -> },
 ) {
@@ -173,8 +174,10 @@ fun TagAutocompleteField(
     var showColorPicker by remember { mutableStateOf(false) }
     val currentTag = tagForColor(value)
     val canColor = currentTag.isNotEmpty() && palette.isNotEmpty()
-    val currentColor = tagColors[currentTag]
-        ?: palette.firstOrNull { color -> color !in tagColors.values && color.isNotEmpty() }
+    val takenColors = takenTagColors(value, tagColors, chosenColors)
+    val currentColor = chosenColors[currentTag]
+        ?: tagColors[currentTag]
+        ?: palette.firstOrNull { color -> color !in takenColors && color.isNotEmpty() }
         ?: ""
     LaunchedEffect(token, filteredSuggestions) {
         selectedIndex = -1
@@ -271,11 +274,7 @@ fun TagAutocompleteField(
         TagColorPickerDialog(
             currentColor = currentColor,
             palette = palette,
-            usedColors = tagColors
-                .filterKeys { it != currentTag }
-                .values
-                .filter(String::isNotEmpty)
-                .toSet(),
+            usedColors = takenColors,
             onColorSelected = { color ->
                 onTagColorChanged(currentTag, color)
                 showColorPicker = false
@@ -410,8 +409,22 @@ private fun currentTagToken(value: String): String =
     value.substringAfterLast(',').trim()
 
 /** The last tag typed, also after the comma that follows it. */
-internal fun tagForColor(value: String): String =
-    value.split(',').map { it.trim().removePrefix("#").lowercase() }.lastOrNull(String::isNotEmpty).orEmpty()
+internal fun tagForColor(value: String): String = typedTags(value).lastOrNull().orEmpty()
+
+private fun typedTags(value: String): List<String> =
+    value.split(',').map { it.trim().removePrefix("#").lowercase() }.filter(String::isNotEmpty)
+
+/**
+ * The colors the last tag of [value] cannot have: those of every other tag of the ledger ([saved]) and
+ * those [chosen] in the form for the tags still typed in it. The engine refuses to save any of them.
+ */
+internal fun takenTagColors(value: String, saved: Map<String, String>, chosen: Map<String, String>): Set<String> {
+    val tag = tagForColor(value)
+    val typed = typedTags(value)
+    return (saved.filterKeys { it != tag }.values + chosen.filterKeys { it != tag && it in typed }.values)
+        .filter(String::isNotEmpty)
+        .toSet()
+}
 
 internal fun replaceCurrentTagTokenForAutocomplete(value: String, suggestion: String): String {
     val separatorIndex = value.lastIndexOf(',')
