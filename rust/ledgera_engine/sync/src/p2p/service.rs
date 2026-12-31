@@ -1483,6 +1483,9 @@ impl Shared {
             keys: &keys,
         };
         let mut done = Exchanged::default();
+        let expected = client.expect_device(device_id);
+        *renumbered = client.told_renumbered();
+        expected?;
         let track = self.loading.track(exchange == Exchange::Manual);
         let pulled = transport::pull_counted(
             &engine,

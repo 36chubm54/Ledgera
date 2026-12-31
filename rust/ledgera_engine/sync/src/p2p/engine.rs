@@ -523,6 +523,8 @@ static ATTACHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 /// Columns of `assets` that builds before 3.0.0-beta.2 do not have.
 const ASSET_DATES: [&str; 2] = ["deactivated_on", "deleted_on"];
 const ASSET_DATES_READ_KEY: &str = "asset_dates_read";
+/// "1" once the feeds of the peers were read again, see `read_peers_once`.
+const PEERS_READ_KEY: &str = "peer_feeds_read";
 
 impl SyncEngine {
     /// Open a ledger for sync, enabling (or refreshing) sync metadata — migration 003.
@@ -601,7 +603,28 @@ impl SyncEngine {
             child_columns,
         };
         engine.read_asset_dates_once()?;
+        engine.read_peers_once()?;
         Ok(engine)
+    }
+
+    /// Earlier builds did not check which device of the group answered at a
+    /// remembered address, and wrote the place in one feed down as the place in
+    /// another. Entries before it were never asked for again. Which places are
+    /// wrong cannot be told, so every feed is read once more from the start:
+    /// versions already here change nothing.
+    fn read_peers_once(&self) -> P2pResult<()> {
+        if self.state_int(PEERS_READ_KEY)? == 1 {
+            return Ok(());
+        }
+        let tx = self.conn.unchecked_transaction().map_err(sql_err)?;
+        tx.execute("UPDATE sync_peers SET cursor = 0, sent_lseq = NULL", [])
+            .map_err(sql_err)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?1, '1')",
+            [PEERS_READ_KEY],
+        )
+        .map_err(sql_err)?;
+        tx.commit().map_err(sql_err)
     }
 
     /// A build without [`ASSET_DATES`] took the versions of its peers without

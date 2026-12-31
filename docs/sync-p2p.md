@@ -133,6 +133,25 @@ cannot discover, such as a VirtualBox VM behind NAT with a forwarded port
 (host `53320` → guest `53319`; the host's own Ledgera already holds `53319`),
 entered as `127.0.0.1:53320`.
 
+## Who answers
+
+The group signs with one key, so a signature says that a device of the group
+answered, not which one. How far each side has read (`sync_peers.cursor`,
+`sent_lseq`) belongs to one device, so every exchange first asks `/v1/info` for
+the id (`PeerClient::expect_device`). The answer is not signed itself, but comes
+over the connection whose certificate the group vouches for, and the client
+keeps to that certificate until the exchange ends. Every build sends the id.
+
+Another device of the group, or this one, at the address means `unreachable`,
+and nothing is written down. When another ledger is open over there, or the
+device has left the group, a signed request brings that reason instead.
+
+Builds before this check could write down the place in one feed as the place in
+another and skip entries for good. `SyncEngine::read_peers_once` therefore sets
+all places to 0 once (`peer_feeds_read` in `sync_state`), and the feeds are read
+from the start; versions already here, deleted ones included, change nothing.
+The cloud has one feed per account and no places of single devices.
+
 ## Exchanges and what the user sees
 
 There is one action, "Exchange": pull the peer's changes, then push this

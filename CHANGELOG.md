@@ -214,6 +214,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync: an entry could stay missing on a device for good, with both saying "Synchronized", when another device of the group answered at a remembered address. An exchange now checks which device answers before it asks for changes, and a device no longer exchanges with itself. After this update every device reads the entries of the others once more from the start, so what was lost comes back; update all devices.
 - Editing an operation: "Save" did nothing after a color was chosen for a new tag. In an operation that already had a tag the color window offered the taken colors as free ones, and the engine refused them; on Android the reason was hidden under the form. The window now knows the colors of all tags, and the form shows why it was not saved.
 - Tags: with two new tags in one operation, the first one no longer takes the color chosen for the second.
 - Android: the window with a new recovery key, "Join a group" and "Auto-payments are waiting" keep their buttons above the on-screen keyboard. On a phone the date of an auto-payment has a line of its own; next to the amount only its year was visible.
