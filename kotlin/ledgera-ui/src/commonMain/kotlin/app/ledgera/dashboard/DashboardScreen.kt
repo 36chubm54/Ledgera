@@ -491,7 +491,7 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
                 val target = goal.targetAmount.minor.toDouble().coerceAtLeast(1.0)
                 val progress = (goal.currentAmount.minor / target).toFloat().coerceIn(0f, 1f)
                 AdaptiveRow(
-                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == goal.id) viewModel.clearSelection() else viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm),
+                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == goal.id) Ledgera.colors.rowMarked else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == goal.id) viewModel.clearSelection() else viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm),
                     spacing = LedgeraSpacing.md,
                     leading = {
                         Column(Modifier.fillMaxWidth()) {
@@ -572,7 +572,7 @@ private fun AssetsCard(
             visibleAssets.forEach { asset ->
                 val row = DashboardRow.Asset(asset.id)
                 AdaptiveRow(
-                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == asset.id) viewModel.clearSelection() else viewModel.selectAsset(asset) }.touchRowHeight().padding(LedgeraSpacing.sm),
+                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) Ledgera.colors.rowMarked else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == asset.id) viewModel.clearSelection() else viewModel.selectAsset(asset) }.touchRowHeight().padding(LedgeraSpacing.sm),
                     leading = { Text(asset.name, style = MaterialTheme.typography.titleSmall) },
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -107,7 +107,7 @@ object LedgeraThemes {
             outlineVariant = 0xFFC6CDD6,
             inverseSurface = 0xFF2E3135,
             inverseOnSurface = 0xFFEFF1F5,
-            muted = 0xFF5F6670,
+            muted = 0xFF595F69,
         ),
         dark = darkPalette(
             primary = 0xFF9ECAF5,
@@ -167,7 +167,7 @@ object LedgeraThemes {
             outlineVariant = 0xFFC8CACE,
             inverseSurface = 0xFF2F3033,
             inverseOnSurface = 0xFFF1F1F3,
-            muted = 0xFF66686C,
+            muted = 0xFF5E6064,
         ),
         dark = darkPalette(
             primary = 0xFFC2C8D0,
@@ -380,15 +380,15 @@ fun ThemePalette.withTrueBlack(): ThemePalette {
             surface = Color.Black,
             surfaceDim = Color.Black,
             surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = dim(scheme.surfaceContainerLow, 0.3f),
-            surfaceContainer = dim(scheme.surfaceContainer, 0.4f),
-            surfaceContainerHigh = dim(scheme.surfaceContainerHigh, 0.5f),
-            surfaceContainerHighest = dim(scheme.surfaceContainerHighest, 0.55f),
+            surfaceContainerLow = dim(scheme.surfaceContainerLow, 0.5f),
+            surfaceContainer = dim(scheme.surfaceContainer, 0.65f),
+            surfaceContainerHigh = dim(scheme.surfaceContainerHigh, 0.75f),
+            surfaceContainerHighest = dim(scheme.surfaceContainerHighest, 0.9f),
             surfaceBright = dim(scheme.surfaceBright, 0.75f),
             surfaceVariant = dim(scheme.surfaceVariant, 0.75f),
-            outlineVariant = dim(scheme.outlineVariant, 0.8f),
             inverseOnSurface = Color.Black,
         ),
+        ledgera = ledgera.copy(row = Color.Black, rowMarked = darkMarkedRow(scheme.primaryContainer, Color.Black)),
     )
 }
 
@@ -396,9 +396,9 @@ fun ThemePalette.withTrueBlack(): ThemePalette {
 private const val LIGHT_ERROR = 0xFFB3261E
 private const val LIGHT_ERROR_CONTAINER = 0xFFFFDAD6
 private const val LIGHT_ON_ERROR_CONTAINER = 0xFF410002
-private const val LIGHT_INCOME = 0xFF2E7D4F
+private const val LIGHT_INCOME = 0xFF297046
 private const val LIGHT_EXPENSE = 0xFFB3261E
-private const val LIGHT_WARNING = 0xFF9C6A2F
+private const val LIGHT_WARNING = 0xFF88581E
 private const val LIGHT_WARNING_CONTAINER = 0xFFFFDDB5
 private const val LIGHT_ON_WARNING_CONTAINER = 0xFF321A00
 
@@ -503,6 +503,8 @@ private fun lightPalette(
         onWarningContainer = c(onWarningContainer),
         success = c(success),
         muted = c(muted),
+        row = lerp(c(surface), c(surfaceVariant), 0.55f),
+        rowMarked = c(primaryContainer),
     ),
 )
 
@@ -593,5 +595,10 @@ private fun darkPalette(
         onWarningContainer = c(onWarningContainer),
         success = c(success),
         muted = c(muted),
+        row = c(surfaceContainerLowest),
+        rowMarked = darkMarkedRow(c(primaryContainer), c(surfaceContainerLowest)),
     ),
 )
+
+/** The accent itself is too bright for the muted text of a row. */
+private fun darkMarkedRow(accent: Color, row: Color) = lerp(accent, row, 0.2f)

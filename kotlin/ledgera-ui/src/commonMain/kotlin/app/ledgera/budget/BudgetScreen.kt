@@ -267,7 +267,7 @@ private fun BudgetRow(
                 { (result.usagePct / 100.0).coerceIn(0.0, 1.0).toFloat() },
                 Modifier.fillMaxWidth(),
                 color = tone,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
             )
             LText("${result.usagePct.formatOne()}% used · ${localization.text(visualState)}", color = tone, style = MaterialTheme.typography.labelLarge)
             result.forecastStatusKey?.let { key -> Caption(forecastText(key, result)) }
