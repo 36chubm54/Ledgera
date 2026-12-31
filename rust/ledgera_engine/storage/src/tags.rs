@@ -170,8 +170,25 @@ pub(crate) fn replace_record_tags_in_tx(
     }
     tx.execute("DELETE FROM record_tags WHERE record_id = ?1", [record_id])
         .map_err(sqlite_err)?;
-    for tag_name in normalize_tag_names(tags) {
-        let tag_id = ensure_tag_id_in_tx(tx, &tag_name, tag_colors)?;
+    // The chosen colors go first, or a new tag without one takes the first free color, which may be the
+    // color chosen for the next tag. Tags getting another color let go of theirs, so two can swap.
+    let (chosen, others): (Vec<String>, Vec<String>) =
+        normalize_tag_names(tags).into_iter().partition(|name| {
+            tag_colors
+                .iter()
+                .any(|assignment| normalize_tag_name(&assignment.name) == *name)
+        });
+    for tag_name in &chosen {
+        if let Some(color) = requested_tag_color(tag_colors, tag_name)? {
+            tx.execute(
+                "UPDATE tags SET color = '' WHERE lower(name) = lower(?1) AND color <> '' AND lower(color) <> ?2",
+                (tag_name.as_str(), color.as_str()),
+            )
+            .map_err(sqlite_err)?;
+        }
+    }
+    for tag_name in chosen.iter().chain(&others) {
+        let tag_id = ensure_tag_id_in_tx(tx, tag_name, tag_colors)?;
         tx.execute(
             "INSERT OR IGNORE INTO record_tags (record_id, tag_id) VALUES (?1, ?2)",
             (record_id, tag_id),

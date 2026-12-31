@@ -1431,7 +1431,8 @@ class OperationsViewModel(
             category = category,
             note = note,
             tags = OperationValidation.parseTags(tagsText),
-            tagColors = tagColors,
+            // With the saved ones: a tag left without a color on purpose keeps having none.
+            tagColors = mutableState.value.tagColors + tagColors,
         )
 
     private fun TransferDraft.toUpdateRequest(): UpdateTransferRequest =

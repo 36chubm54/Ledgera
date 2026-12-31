@@ -1802,4 +1802,58 @@ mod tests {
         assert!(invalid.contains("Unsupported tag color"));
         remove_test_db(&db_path);
     }
+
+    fn color_of(name: &str, color: &str) -> TagColorAssignment {
+        TagColorAssignment {
+            name: name.to_owned(),
+            color: color.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_chosen_tag_color_is_not_given_to_another_new_tag_of_the_record() {
+        let db_path = create_balance_test_db();
+        let payload = StandaloneRecordCreatePayload {
+            record_type: "expense".to_owned(),
+            date: "2026-02-01".to_owned(),
+            wallet_id: 1,
+            amount_original: "10".to_owned(),
+            currency: "KZT".to_owned(),
+            rate_at_operation: "1".to_owned(),
+            amount_base: "10".to_owned(),
+            category: "Food".to_owned(),
+            note: "Tagged".to_owned(),
+            tags: vec!["alpha".to_owned(), "beta".to_owned()],
+        };
+        let colors = || {
+            tag_color_rows(&db_path)
+                .unwrap()
+                .into_iter()
+                .map(|row| (row.name, row.color))
+                .collect::<HashMap<_, _>>()
+        };
+        // The first free color is chosen for the second tag, the first one takes what is left.
+        create_standalone_record_with_tag_colors(
+            &db_path,
+            &payload,
+            &[color_of("beta", TAG_PALETTE[0])],
+        )
+        .unwrap();
+        assert_eq!(colors()["beta"], TAG_PALETTE[0]);
+        assert_eq!(colors()["alpha"], TAG_PALETTE[1]);
+
+        // Two tags of the record change places.
+        create_standalone_record_with_tag_colors(
+            &db_path,
+            &payload,
+            &[
+                color_of("alpha", TAG_PALETTE[0]),
+                color_of("beta", TAG_PALETTE[1]),
+            ],
+        )
+        .unwrap();
+        assert_eq!(colors()["alpha"], TAG_PALETTE[0]);
+        assert_eq!(colors()["beta"], TAG_PALETTE[1]);
+        remove_test_db(&db_path);
+    }
 }

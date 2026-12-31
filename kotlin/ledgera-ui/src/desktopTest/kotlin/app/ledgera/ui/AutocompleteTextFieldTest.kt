@@ -5,6 +5,15 @@ import kotlin.test.assertEquals
 
 class AutocompleteTextFieldTest {
     @Test
+    fun colorsOfTagsOutsideTheOperationAreTaken() {
+        val saved = mapOf("family" to "#a", "food" to "#b", "plain" to "")
+        assertEquals(setOf("#a", "#b"), takenTagColors("family, new", saved, mapOf("family" to "#a")))
+        assertEquals(setOf("#b"), takenTagColors("food, family", saved, mapOf("family" to "#a")))
+        // Recolored in the form, and typed over before it was saved.
+        assertEquals(setOf("#a", "#b", "#c"), takenTagColors("family, new", saved, mapOf("family" to "#c", "ne" to "#d")))
+    }
+
+    @Test
     fun theColorsThatCanBeChosenComeFirst() {
         assertEquals(listOf("#c", "#d", "", "#a", "#b"), tagColorChoices(listOf("#a", "#b", "#c", "#d"), setOf("#a", "#b")))
         assertEquals(listOf("", "#a"), tagColorChoices(listOf("#a"), setOf("#a")))
