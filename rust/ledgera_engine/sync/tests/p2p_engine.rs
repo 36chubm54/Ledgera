@@ -15,7 +15,7 @@ use ledgera_engine_storage::{
     export_full_backup_json, import_full_backup_json,
     delete_standalone_record, initialize_database, mandatory_confirm_payments,
     mandatory_pending_payments, mandatory_skip_payments, mandatory_template_create,
-    mandatory_template_delete,
+    mandatory_template_delete, normalize_tag_colors,
 };
 use ledgera_engine_sync::p2p::SyncEngine;
 use rusqlite::{Connection, params_from_iter};
@@ -649,6 +649,26 @@ fn same_tag_created_twice_is_merged() {
     assert_eq!(a.rows("SELECT id FROM tags").len(), 1);
     assert_eq!(a.snapshot(), b.snapshot());
     assert_eq!(a.one("SELECT usage_count FROM tags"), vec!["1"]);
+}
+
+#[test]
+fn two_tags_of_one_color_stay_so_on_both_devices() {
+    let (a, b) = pair("tag-colors");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &["alpha", "beta"]);
+    sync(&a, &b);
+    a.sql(
+        "UPDATE tags SET color = (SELECT color FROM tags WHERE name = 'alpha')",
+        &[],
+    );
+    sync(&a, &b);
+    // What opening the ledger does on the other device.
+    normalize_tag_colors(&b.path).unwrap();
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert_eq!(device.one("SELECT count(DISTINCT color) FROM tags"), vec!["1"]);
+    }
+    assert_eq!(a.snapshot(), b.snapshot());
 }
 
 #[test]

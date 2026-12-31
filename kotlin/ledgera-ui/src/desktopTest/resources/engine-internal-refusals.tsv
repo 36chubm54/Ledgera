@@ -114,7 +114,6 @@ mandatory_confirm.rs	auto-pay date is invalid: {error}
 mandatory_confirm.rs	auto-pay template {} has an invalid anchor date: {error}
 mandatory_confirm.rs	invalid mandatory rate_at_operation
 tags.rs	Duplicate color assignment for tag: {name}
-tags.rs	Unsupported tag color: {color}
 tags.rs	Unsupported tag color: {}
 tags.rs	record_type must be income or expense
 tags.rs	record_type must be income, expense, or mandatory_expense
