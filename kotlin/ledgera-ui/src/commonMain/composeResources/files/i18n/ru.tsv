@@ -380,6 +380,7 @@ Initial balance	Начальный баланс
 Initial {amount} {currency}	Начальный остаток: {amount} {currency}
 Interface language	Язык интерфейса
 Invalid mandatory period	Недопустимый период обязательного платежа
+An operation can have at most {count} tags	У операции может быть не больше {count} тегов
 Invalid tag: tags must not contain numbers only ({tag})	Недопустимый тег: тег не может состоять только из цифр ({tag})
 Invalid values block saving. Empty values are ignored.	Некорректные значения мешают сохранению. Пустые значения игнорируются.
 Keyboard shortcut recovered: {message}	Сочетание клавиш восстановлено: {message}

@@ -15,6 +15,8 @@ object TagValidation {
         if (invalidTags.isNotEmpty()) {
             return "Invalid tag: tags must not contain numbers only (${invalidTags.joinToString(", ") { "\"$it\"" }})"
         }
+        // The engine keeps the first ones and drops the rest without a word.
+        if (tagNames(value).size > MaxTagsPerRecord) return "An operation can have at most $MaxTagsPerRecord tags"
         return null
     }
 
@@ -22,10 +24,10 @@ object TagValidation {
         stripTagNoise(value).lowercase().takeIf { it.isNotEmpty() && !it.all(Char::isDigit) }
 
     fun parseTagText(value: String): List<String> =
-        splitTagText(value)
-            .mapNotNull(::normalizeTagName)
-            .distinct()
-            .take(MaxTagsPerRecord)
+        tagNames(value).take(MaxTagsPerRecord)
+
+    private fun tagNames(value: String): List<String> =
+        splitTagText(value).mapNotNull(::normalizeTagName).distinct()
 
     private fun numericOnlyTags(value: String): List<String> =
         splitTagText(value)

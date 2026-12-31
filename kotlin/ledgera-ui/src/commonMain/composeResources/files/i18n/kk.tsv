@@ -380,6 +380,7 @@ Initial balance	Бастапқы қалдық
 Initial {amount} {currency}	Бастапқы қалдық: {amount} {currency}
 Interface language	Интерфейс тілі
 Invalid mandatory period	Міндетті төлем кезеңі жарамсыз
+An operation can have at most {count} tags	Операцияда {count} тегтен артық болмайды
 Invalid tag: tags must not contain numbers only ({tag})	Жарамсыз тег: тег тек сандардан тұрмауы керек ({tag})
 Invalid values block saving. Empty values are ignored.	Қате мәндер сақтауға кедергі болады. Бос мәндер еленбейді.
 Keyboard shortcut recovered: {message}	Пернелер тіркесімі қалпына келтірілді: {message}
