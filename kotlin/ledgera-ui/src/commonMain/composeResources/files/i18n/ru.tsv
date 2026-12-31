@@ -1029,6 +1029,7 @@ Your other devices moved to a new group key: pair this device again	Другие
 Changes from a device with an old group key were skipped: pair that device again	Изменения с устройства со старым ключом группы пропущены: свяжите то устройство заново
 Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Прежние записи сохранены в {path}. Учёт придёт, когда другое устройство аккаунта будет в сети
 Restored with the recovery key. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Учёт придёт, когда другое устройство аккаунта будет в сети
+The recovery key could not be copied	Не удалось скопировать ключ восстановления
 The recovery key could not be saved to the file	Не удалось сохранить ключ восстановления в файл
 The recovery key was saved to {path}	Ключ восстановления сохранён в {path}
 The recovery key was deleted	Ключ восстановления удалён

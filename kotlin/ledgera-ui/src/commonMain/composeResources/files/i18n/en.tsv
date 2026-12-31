@@ -1029,6 +1029,7 @@ Your other devices moved to a new group key: pair this device again	Your other d
 Changes from a device with an old group key were skipped: pair that device again	Changes from a device with an old group key were skipped: pair that device again
 Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online	Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online
 Restored with the recovery key. The ledger arrives when another device of the account goes online	Restored with the recovery key. The ledger arrives when another device of the account goes online
+The recovery key could not be copied	The recovery key could not be copied
 The recovery key could not be saved to the file	The recovery key could not be saved to the file
 The recovery key was saved to {path}	The recovery key was saved to {path}
 The recovery key was deleted	The recovery key was deleted

@@ -1,9 +1,13 @@
 package app.ledgera.runtime
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.PersistableBundle
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
@@ -34,6 +38,7 @@ import kotlinx.coroutines.withContext
  */
 class AndroidFiles(context: Context, private val scope: CoroutineScope) {
     private val resolver = context.contentResolver
+    private val clipboard = context.getSystemService(ClipboardManager::class.java)
     private val folder = context.cacheDir.resolve("files")
     private var launch: ((Intent) -> Unit)? = null
     private var answer: ((Uri) -> Unit)? = null
@@ -79,6 +84,14 @@ class AndroidFiles(context: Context, private val scope: CoroutineScope) {
             val extension = if (protectedCopy) "ledgera" else "json"
             save("ledgera-backup.$extension", listOf(extension), onChosen, proved = true)
         }
+        override fun saveRecoveryKey(text: String, onResult: (Result<String>) -> Unit) =
+            saveText("ledgera-recovery-key.txt", text, onResult)
+        override fun copySecret(text: String) = runCatching {
+            val clip = ClipData.newPlainText(null, text)
+            // Android 13 shows what was copied; this one it hides.
+            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+            clipboard.setPrimaryClip(clip)
+        }.onFailure(::log).isSuccess
     }
 
     // Every file is offered: apps that hand out documents often do not know the type of a table or a backup.
@@ -138,6 +151,31 @@ class AndroidFiles(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    /** Straight to the document and read back: a secret leaves no copy in the folder of the app. */
+    private fun saveText(name: String, text: String, onResult: (Result<String>) -> Unit) = ask(
+        Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").putExtra(Intent.EXTRA_TITLE, name),
+        onMissing = { onResult(Result.failure(it)) },
+    ) { uri ->
+        scope.launch {
+            val bytes = text.toByteArray()
+            onResult(
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val output = resolver.openOutputStream(uri, "wt") ?: throw IOException("the document cannot be written")
+                        output.use { it.write(bytes) }
+                        val saved = resolver.openInputStream(uri)?.use { it.readBytes() }
+                        if (!bytes.contentEquals(saved)) throw IOException("the document is not what was written")
+                        nameOf(uri) ?: name
+                    }.onFailure {
+                        log(it)
+                        // Half a key in a file looks like a saved one.
+                        runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+                    }
+                },
+            )
+        }
+    }
+
     private fun isSaved(file: File, uri: Uri): Boolean {
         val saved = resolver.openInputStream(uri)?.use(::digest) ?: return false
         return saved.contentEquals(file.inputStream().use(::digest))
@@ -154,14 +192,15 @@ class AndroidFiles(context: Context, private val scope: CoroutineScope) {
         return digest.digest()
     }
 
-    private fun ask(intent: Intent, onAnswer: (Uri) -> Unit) {
-        val open = launch ?: return
+    private fun ask(intent: Intent, onMissing: (Throwable) -> Unit = {}, onAnswer: (Uri) -> Unit) {
+        val open = launch ?: return onMissing(IllegalStateException())
         answer = onAnswer
         try {
             open(intent.addCategory(Intent.CATEGORY_OPENABLE))
         } catch (missing: ActivityNotFoundException) {
             answer = null
             log(missing)
+            onMissing(missing)
         }
     }
 
