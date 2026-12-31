@@ -713,7 +713,8 @@ impl Shared {
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(PAGE_LIMIT)
                     .clamp(1, PAGE_LIMIT);
-                match self.serve_changes(&peer, &keys, since, limit) {
+                let packed = request.query("packed").is_some();
+                match self.serve_changes(&peer, &keys, since, limit, packed) {
                     Ok(page) => (200, page),
                     Err(error) => self.refusal(error),
                 }
@@ -797,6 +798,7 @@ impl Shared {
         keys: &GroupKeys,
         since: i64,
         limit: usize,
+        packed: bool,
     ) -> P2pResult<Value> {
         let pass = Pass { shared: self, keys };
         pass.step(|_| {
@@ -822,12 +824,19 @@ impl Shared {
                 }
             }
             self.note_inbound(&engine, peer, &TableCounts::new(), &sent, !has_more)?;
-            let wire = changes
-                .iter()
-                .map(|change| encrypt_change(keys, change))
-                .collect::<P2pResult<Vec<_>>>()?;
+            let mut whole = None;
+            let mut wire = Vec::new();
+            if packed {
+                whole = Some(transport::pack(keys, since, next, &changes)?);
+            } else {
+                wire = changes
+                    .iter()
+                    .map(|change| encrypt_change(keys, change))
+                    .collect::<P2pResult<Vec<_>>>()?;
+            }
             Ok(json!({
                 "changes": wire,
+                "packed": whole,
                 "has_more": has_more,
                 "next": next,
                 "base_currency": engine.base_currency()?,
@@ -1459,7 +1468,7 @@ impl Shared {
         self.changes_received
             .fetch_add(total(&done.received), Ordering::SeqCst);
         *renumbered = client.told_renumbered();
-        pulled?;
+        let brought = pulled?;
         pass.step(|_| {
             // Only an address that answered with this group's signature is
             // remembered: a forged announcement cannot redirect a peer. The
@@ -1482,6 +1491,7 @@ impl Shared {
             &client,
             &keys,
             Some(device_id),
+            &brought,
             &pass,
             Some(&track),
         )?;

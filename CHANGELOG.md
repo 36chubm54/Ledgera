@@ -139,6 +139,7 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Sync: the first load into an empty ledger is faster. Pages of changes are compressed before they are encrypted (14 MB became 1.2 MB on a made-up ledger of 14,000 operations), and the entries just taken are no longer sent back when a third device made them. Both devices need this build for the compression; older ones still sync.
 - Android: the suggestions of a category, a description and tags open between the field and the keyboard or over the field, and no longer cover the keyboard.
 - Android: on the first start only the system asks about notifications; the question of the app before it is gone.
 - Payments: a click on a template opens "Edit", "Add to records" and "Delete" under it, and another one hides them. The form of a template keeps only "Cancel" and "Save".

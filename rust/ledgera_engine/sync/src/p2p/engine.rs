@@ -153,6 +153,9 @@ impl Packed {
     }
 }
 
+/// Versions by uuid: their stamps.
+pub(crate) type Versions = HashMap<String, String>;
+
 /// The changes of a feed read from its start, kept until all are here.
 #[derive(Debug, Default)]
 pub(crate) struct Load {
@@ -180,6 +183,14 @@ impl Load {
 
     pub fn len(&self) -> usize {
         self.changes.len()
+    }
+
+    /// The versions the feed brought: whoever sent it has them.
+    pub fn versions(&self) -> Versions {
+        self.changes
+            .iter()
+            .map(|(_, packed)| (packed.head.uuid.clone(), packed.head.hlc.clone()))
+            .collect()
     }
 }
 
@@ -1466,6 +1477,19 @@ impl SyncEngine {
         limit: usize,
         echo_of: Option<&str>,
     ) -> P2pResult<(Vec<Change>, bool)> {
+        self.changes_unknown_to(lseq, limit, &|_, stamp| {
+            echo_of.is_some_and(|peer| stamp_device(stamp) == peer)
+        })
+    }
+
+    /// [`SyncEngine::changes_since`] for a peer that has the versions `known`
+    /// names by uuid and stamp.
+    pub(crate) fn changes_unknown_to(
+        &self,
+        lseq: i64,
+        limit: usize,
+        known: &dyn Fn(&str, &str) -> bool,
+    ) -> P2pResult<(Vec<Change>, bool)> {
         type Entry = (String, String, String, bool, i64, String, String);
         let rows: Vec<Entry> = {
             let mut stmt = self
@@ -1545,7 +1569,7 @@ impl SyncEngine {
                     && ASSET_DATES
                         .iter()
                         .any(|column| local.get(*column).is_some_and(Value::is_string));
-                if !has_a_day && echo_of.is_some_and(|peer| stamp_device(&change.hlc) == peer) {
+                if !has_a_day && known(&change.uuid, &change.hlc) {
                     change.hlc = String::new();
                     change.deleted = true;
                     change.base = None;
@@ -1554,7 +1578,7 @@ impl SyncEngine {
                     continue;
                 }
                 change.payload = Some(self.encode(spec, &local)?);
-            } else if echo_of.is_some_and(|peer| stamp_device(&change.hlc) == peer) {
+            } else if known(&change.uuid, &change.hlc) {
                 change.hlc = String::new();
                 change.base = None;
             }

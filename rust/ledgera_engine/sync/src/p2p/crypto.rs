@@ -125,16 +125,20 @@ impl GroupKeys {
         deleted: bool,
         payload: &Value,
     ) -> P2pResult<String> {
+        let plaintext = serde_json::to_vec(payload).map_err(|error| error.to_string())?;
+        self.seal_bytes(&plaintext, &aad(entity, hlc, deleted))
+    }
+
+    /// `aad` is what the receiver must know to open it.
+    pub(crate) fn seal_bytes(&self, plaintext: &[u8], aad: &[u8]) -> P2pResult<String> {
         let cipher = XChaCha20Poly1305::new((&self.data).into());
         let nonce = random_bytes::<NONCE_BYTES>();
-        let plaintext = serde_json::to_vec(payload).map_err(|error| error.to_string())?;
-        let aad = aad(entity, hlc, deleted);
         let sealed = cipher
             .encrypt(
                 XNonce::from_slice(&nonce),
                 Payload {
-                    msg: &plaintext,
-                    aad: &aad,
+                    msg: plaintext,
+                    aad,
                 },
             )
             .map_err(|_| "encryption failed".to_owned())?;
@@ -144,22 +148,25 @@ impl GroupKeys {
     }
 
     pub fn open(&self, entity: &str, hlc: &str, deleted: bool, blob: &str) -> P2pResult<Value> {
+        let plaintext = self.open_bytes(blob, &aad(entity, hlc, deleted))?;
+        serde_json::from_slice(&plaintext).map_err(|error| error.to_string().into())
+    }
+
+    pub(crate) fn open_bytes(&self, blob: &str, aad: &[u8]) -> P2pResult<Vec<u8>> {
         let raw = b64d(blob)?;
         if raw.len() < NONCE_BYTES {
             return Err("payload is too short".into());
         }
         let cipher = XChaCha20Poly1305::new((&self.data).into());
-        let aad = aad(entity, hlc, deleted);
-        let plaintext = cipher
+        cipher
             .decrypt(
                 XNonce::from_slice(&raw[..NONCE_BYTES]),
                 Payload {
                     msg: &raw[NONCE_BYTES..],
-                    aad: &aad,
+                    aad,
                 },
             )
-            .map_err(|_| "payload does not decrypt with this group key".to_owned())?;
-        serde_json::from_slice(&plaintext).map_err(|error| error.to_string().into())
+            .map_err(|_| "payload does not decrypt with this group key".into())
     }
 
     /// Signature of a request from `device` (its `X-Ledgera-Device`). The
