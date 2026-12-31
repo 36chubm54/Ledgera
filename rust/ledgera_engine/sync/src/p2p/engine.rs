@@ -15,6 +15,7 @@ use rusqlite::{Connection, OptionalExtension, Params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
@@ -542,6 +543,8 @@ pub struct SyncEngine {
     device_id: String,
     columns: HashMap<&'static str, Vec<String>>,
     child_columns: HashMap<&'static str, Vec<String>>,
+    /// See [`SyncEngine::deletes_can_be_refused`].
+    guarded: OnceCell<HashSet<String>>,
 }
 
 static ATTACHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -551,6 +554,8 @@ const ASSET_DATES: [&str; 2] = ["deactivated_on", "deleted_on"];
 const ASSET_DATES_READ_KEY: &str = "asset_dates_read";
 /// "1" once the feeds of the peers were read again, see `read_peers_once`.
 const PEERS_READ_KEY: &str = "peer_feeds_read";
+/// The furthest place in this journal, beyond its end, that a peer has named.
+const PLACE_AHEAD_KEY: &str = "place_ahead";
 
 impl SyncEngine {
     /// Open a ledger for sync, enabling (or refreshing) sync metadata — migration 003.
@@ -628,6 +633,7 @@ impl SyncEngine {
             device_id,
             columns,
             child_columns,
+            guarded: OnceCell::new(),
         };
         engine.read_asset_dates_once()?;
         engine.read_peers_once()?;
@@ -791,6 +797,47 @@ impl SyncEngine {
 
     pub fn last_lseq(&self) -> P2pResult<i64> {
         self.state_int("lseq")
+    }
+
+    /// Whether a placeholder stands for a version made here that this journal
+    /// does not know.
+    pub(crate) fn has_lost(&self, changes: &[Change]) -> P2pResult<bool> {
+        for change in changes {
+            if !change.hlc.ends_with(SKIP) || schema::spec(&change.table).is_none() {
+                continue;
+            }
+            let known: i64 = self
+                .conn
+                .one(
+                    "SELECT EXISTS (SELECT 1 FROM sync_entities WHERE uuid = ?1)",
+                    [&self.resolve_alias(&change.uuid)?],
+                    |row| row.get(0),
+                )
+                .map_err(sql_err)?;
+            if known == 0 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// `peer` asks for what comes after `since`, a number this journal has not
+    /// reached: the file is an older copy. The feed of the peer, which holds
+    /// what was lost, is then read from its start. Once for a number: a peer
+    /// may also hold a place that an earlier build got wrong.
+    pub(crate) fn notice_older_copy(&self, peer: &str, since: i64) -> P2pResult<()> {
+        if since <= self.last_lseq()?.max(self.state_int(PLACE_AHEAD_KEY)?) {
+            return Ok(());
+        }
+        self.in_tx(|this| {
+            this.conn
+                .run(
+                    "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?1, ?2)",
+                    (PLACE_AHEAD_KEY, since.to_string()),
+                )
+                .map_err(sql_err)?;
+            this.read_peer_again(peer)
+        })
     }
 
     fn set_last_lseq(&self, lseq: i64) -> P2pResult<()> {
@@ -2194,6 +2241,44 @@ impl SyncEngine {
         self.touch(table, uuid, &stamp, true)
     }
 
+    /// Whether a row of another table may forbid deleting one of `table`,
+    /// directly or through rows that go together with it.
+    fn deletes_can_be_refused(&self, table: &str) -> P2pResult<bool> {
+        if let Some(guarded) = self.guarded.get() {
+            return Ok(guarded.contains(table));
+        }
+        let keys: Vec<(String, String, String)> = self
+            .conn
+            .prepare(
+                "SELECT child.name, key.\"table\", key.on_delete
+                 FROM sqlite_master AS child, pragma_foreign_key_list(child.name) AS key
+                 WHERE child.type = 'table'",
+            )
+            .map_err(sql_err)?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .map_err(sql_err)?
+            .collect::<Result<_, _>>()
+            .map_err(sql_err)?;
+        let mut guarded = HashSet::new();
+        loop {
+            let before = guarded.len();
+            for (child, parent, action) in &keys {
+                let refuses = match action.as_str() {
+                    "SET NULL" => false,
+                    "CASCADE" => guarded.contains(child),
+                    _ => true,
+                };
+                if refuses {
+                    guarded.insert(parent.clone());
+                }
+            }
+            if guarded.len() == before {
+                break;
+            }
+        }
+        Ok(self.guarded.get_or_init(|| guarded).contains(table))
+    }
+
     fn apply_delete(
         &self,
         spec: &TableSpec,
@@ -2222,18 +2307,27 @@ impl SyncEngine {
         }
         if exists {
             // RESTRICT must fire now, not at commit: check this delete eagerly.
-            self.conn
-                .execute_batch("PRAGMA defer_foreign_keys = OFF; SAVEPOINT sync_delete;")
-                .map_err(sql_err)?;
+            // Only where there is one: every change of the pragma makes SQLite
+            // prepare all statements anew, for each of thousands of operations.
+            let eager = self.deletes_can_be_refused(spec.name)?;
+            if eager {
+                self.conn
+                    .execute_batch("PRAGMA defer_foreign_keys = OFF;")
+                    .map_err(sql_err)?;
+            }
+            self.conn.run("SAVEPOINT sync_delete", []).map_err(sql_err)?;
             let deleted = self.conn.run(
                 &format!("DELETE FROM {} WHERE uuid = ?1", spec.name),
                 [uuid],
             );
             match deleted {
                 Ok(_) => {
-                    self.conn
-                        .execute_batch("RELEASE sync_delete; PRAGMA defer_foreign_keys = ON;")
-                        .map_err(sql_err)?;
+                    self.conn.run("RELEASE sync_delete", []).map_err(sql_err)?;
+                    if eager {
+                        self.conn
+                            .execute_batch("PRAGMA defer_foreign_keys = ON;")
+                            .map_err(sql_err)?;
+                    }
                 }
                 Err(rusqlite::Error::SqliteFailure(error, _))
                     if error.code == rusqlite::ErrorCode::ConstraintViolation =>
@@ -3025,6 +3119,14 @@ impl SyncEngine {
             .map_err(sql_err)
     }
 
+    /// The feed of the peer is read from its start next time.
+    pub(crate) fn read_peer_again(&self, device_id: &str) -> P2pResult<()> {
+        self.conn
+            .execute("UPDATE sync_peers SET cursor = 0 WHERE device_id = ?1", [device_id])
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
     pub fn save_peer(
         &self,
         device_id: &str,
@@ -3491,5 +3593,24 @@ impl SyncEngine {
         self.conn
             .one("SELECT COUNT(*) FROM sync_pending", [], |row| row.get(0))
             .map_err(sql_err)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checking a deletion eagerly is slow, so it is done only for tables whose
+    /// rows another table may hold on to; operations are not among them.
+    #[test]
+    fn only_rows_that_others_hold_on_to_are_checked_before_deleting() {
+        let dir = std::env::temp_dir().join(format!("ledgera-guarded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ledger.db").to_string_lossy().into_owned();
+        ledgera_engine_storage::initialize_database(&path).unwrap();
+        let engine = SyncEngine::open(&path).unwrap();
+        assert!(!engine.deletes_can_be_refused("records").unwrap());
+        assert!(engine.deletes_can_be_refused("wallets").unwrap());
     }
 }

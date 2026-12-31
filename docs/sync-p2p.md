@@ -166,8 +166,15 @@ host may have read meanwhile; devices of the old group read it once more. A
 restored JSON backup is an ordinary edit of the same journal.
 
 Entries made after an old copy of the file and lost with it stay on the other
-devices, but do not come back to this one: they are its own versions, which
-peers do not send back.
+devices. Peers do not send a device its own versions back, only placeholders
+that move its place, so the device notices the loss itself: a placeholder
+stands for an entry its journal does not know (`has_lost`), or a peer asks for
+what comes after a number its journal has not reached (`notice_older_copy`,
+once for a number). It then reads that peer's feed from the start, where its
+own versions are included; a peer that pushes to a place of 0 includes them as
+well. Joining by code also reads the host from the start. Not noticed: a peer
+that pushes first, after a new entry was made in the old copy; joining by code
+helps then. The cloud feed has no such check.
 
 ## Exchanges and what the user sees
 

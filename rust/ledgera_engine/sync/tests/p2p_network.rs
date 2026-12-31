@@ -1822,6 +1822,83 @@ fn entries_made_in_an_older_copy_of_the_file_reach_the_others() {
     assert_eq!(categories(&path_b), ["early", "late1", "late2", "late3", "new"]);
 }
 
+/// What the device itself entered after the copy was made comes back to it,
+/// whoever begins the exchange, and also when an earlier build passed it by.
+#[test]
+fn entries_made_after_an_older_copy_of_the_file_come_back() {
+    for (name, how) in [("back-pull", 0), ("back-serve", 1), ("back-code", 2), ("back-typed", 3)] {
+        let (path_a, path_b) = (ledger(&format!("{name}-a")), ledger(&format!("{name}-b")));
+        let (a, b) = (service(&path_a, "A"), service(&path_b, "B"));
+        let code = a.open_pairing().unwrap().code;
+        b.join(&address(&a), &code).unwrap();
+        for entry in ["early", "goes"] {
+            add_record(&path_a, entry);
+        }
+        a.sync_with(b.device_id(), &address(&b)).unwrap();
+        b.sync_with(a.device_id(), &address(&a)).unwrap();
+        let copy = format!("{path_a}.copy");
+        std::fs::copy(&path_a, &copy).unwrap();
+        for entry in ["late1", "late2", "late3"] {
+            add_record(&path_a, entry);
+        }
+        Connection::open(&path_a)
+            .unwrap()
+            .execute("DELETE FROM records WHERE category = 'goes'", [])
+            .unwrap();
+        b.sync_with(a.device_id(), &address(&a)).unwrap();
+        let key = a.group_key();
+        drop(a);
+        std::fs::copy(&copy, &path_a).unwrap();
+        let mut expected = vec!["early", "late1", "late2", "late3"];
+        if how == 3 {
+            add_record(&path_a, "new");
+            expected.push("new");
+        }
+        if how == 2 {
+            // As an earlier build left it: read to the end, nothing taken.
+            let end = ledgera_engine_sync::p2p::SyncEngine::open(&path_b).unwrap().last_lseq().unwrap();
+            Connection::open(&path_a)
+                .unwrap()
+                .execute("UPDATE sync_peers SET cursor = ?1", [end])
+                .unwrap();
+        }
+        let a = P2pService::start(P2pConfig {
+            port: 0,
+            discovery: false,
+            fast_pairing_kdf: true,
+            auto_exchange_interval_ms: 0,
+            push_delay_ms: 0,
+            group_key: key,
+            ..P2pConfig::new(&path_a, "A")
+        })
+        .unwrap();
+        match how {
+            1 => {
+                b.sync_with(a.device_id(), &address(&a)).unwrap();
+            }
+            2 => {
+                let code = b.open_pairing().unwrap().code;
+                a.join(&address(&b), &code).unwrap();
+            }
+            _ => {
+                a.sync_with(b.device_id(), &address(&b)).unwrap();
+            }
+        }
+        assert_eq!(categories(&path_a), expected, "{name}");
+        assert_eq!(categories(&path_b), expected, "{name}");
+        // Read from the start once, not at every exchange.
+        let place = || {
+            ledgera_engine_sync::p2p::SyncEngine::open(&path_a)
+                .unwrap()
+                .peer_cursor(b.device_id())
+                .unwrap()
+        };
+        assert!(place() > 0, "{name}");
+        assert_eq!(b.sync_with(a.device_id(), &address(&a)).unwrap(), 0, "{name}");
+        assert!(place() > 0, "{name}");
+    }
+}
+
 /// "Restore" in the app writes the entries of a backup into the same ledger.
 #[test]
 fn a_backup_restored_in_the_app_reaches_the_others() {
