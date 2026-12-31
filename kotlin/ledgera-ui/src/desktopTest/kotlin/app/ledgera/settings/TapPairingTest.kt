@@ -208,6 +208,14 @@ class TapPairingTest {
     }
 
     @Test
+    fun theNoticeOfACancelledLoadLeavesWithTheNextOne() {
+        val vm = stoppedLoad()
+        assertEquals(LOAD_CANCELLED_NOTICE, vm.state.value.notice)
+        vm.connect(laptop)
+        assertNull(vm.state.value.notice)
+    }
+
+    @Test
     fun aCancelledLoadPutsTheKeyOfTheOldGroupBack() {
         engine.oldKey = "old-key"
         val vm = stoppedLoad()

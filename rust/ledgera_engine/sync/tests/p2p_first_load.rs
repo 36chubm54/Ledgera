@@ -428,3 +428,55 @@ fn a_ledger_just_taken_is_not_sent_back_whoever_made_the_entries() {
     assert!(laptop_row.last_sent < 10, "{} sent back", laptop_row.last_sent);
     assert_eq!(laptop_row.pending, Some(0));
 }
+
+/// The host's announcement comes while the group is being entered. It used to
+/// begin the load in the background, and "Cancel" stopped only the other one.
+#[test]
+fn a_stop_works_when_the_host_is_heard_meanwhile() {
+    let (mine, theirs) = (ledger("heard-a"), full_ledger("heard-b"));
+    Connection::open(&mine)
+        .unwrap()
+        .execute("INSERT INTO tags (name, color) VALUES ('mine', '#112233')", [])
+        .unwrap();
+    let discovery_port = 40000 + (std::process::id() % 20000) as u16;
+    let start = |path: &str, name: &str| {
+        P2pService::start(P2pConfig {
+            port: 0,
+            discovery_port,
+            fast_pairing_kdf: true,
+            ..P2pConfig::new(path, name)
+        })
+        .unwrap()
+    };
+    let (laptop, phone) = (start(&theirs, "Laptop"), start(&mine, "Phone"));
+    // In a group already, so its announcements are those of the group.
+    laptop.open_pairing().unwrap();
+    for _ in 0..50 {
+        if !phone.nearby().is_empty() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    if phone.nearby().is_empty() {
+        eprintln!("no multicast loopback on this machine; skipping");
+        return;
+    }
+    let address = format!("127.0.0.1:{}", laptop.port());
+    allowed(&phone, &laptop, &address, Want::Take);
+    let done = AtomicBool::new(false);
+    let result = thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(Ordering::SeqCst) {
+                laptop.look_around();
+                thread::sleep(Duration::from_millis(3));
+            }
+        });
+        let result = stopped_at(&phone, 1, || phone.ask_finish());
+        done.store(true, Ordering::SeqCst);
+        result
+    });
+    assert_eq!(result.unwrap_err().code, ErrorCode::LoadCancelled);
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(texts(&mine, "SELECT name FROM tags"), ["mine"]);
+    assert_eq!(phone.group_key(), None);
+}

@@ -1381,11 +1381,7 @@ impl Shared {
         // One exchange per peer at a time. The user's and a notify's wait for
         // a running one (a notify carries news it may have missed); a
         // background one is simply not needed while another runs.
-        let peer_lock = Arc::clone(
-            lock(&self.peer_locks)
-                .entry(device_id.to_owned())
-                .or_default(),
-        );
+        let peer_lock = self.peer_lock(device_id);
         let _peer = match exchange {
             Exchange::Manual | Exchange::Give | Exchange::Pull => lock(&peer_lock),
             // The peer is sending its whole ledger here: the same one is not
@@ -1397,6 +1393,25 @@ impl Shared {
                 Err(std::sync::TryLockError::WouldBlock) => return Err(peer_busy()),
             },
         };
+        self.sync_locked(device_id, address, name, exchange)
+    }
+
+    fn peer_lock(&self, device_id: &str) -> Arc<Mutex<()>> {
+        Arc::clone(
+            lock(&self.peer_locks)
+                .entry(device_id.to_owned())
+                .or_default(),
+        )
+    }
+
+    /// [`Shared::sync_with`] for a caller that holds the lock of this peer.
+    fn sync_locked(
+        &self,
+        device_id: &str,
+        address: &str,
+        name: Option<&str>,
+        exchange: Exchange,
+    ) -> P2pResult<Exchanged> {
         self.active.fetch_add(1, Ordering::SeqCst);
         let result = self.exchange(device_id, address, name, exchange);
         self.active.fetch_sub(1, Ordering::SeqCst);
@@ -1926,6 +1941,11 @@ impl P2pService {
         replace: bool,
         address: &str,
     ) -> P2pResult<JoinResult> {
+        // From before the group is entered until the load is over or taken back:
+        // an announcement of the host heard in between would otherwise begin
+        // the load as a background one, which "Cancel" is not about.
+        let peer_lock = self.shared.peer_lock(&answer.device_id);
+        let _peer = lock(&peer_lock);
         self.shared.loading.begin();
         let entered;
         let before;
@@ -2022,6 +2042,7 @@ impl P2pService {
     /// Pairing has succeeded: the peer has spent its code and saved this
     /// device. A failed first exchange must not lose the group key, so it
     /// is reported through the status and retried by the next sync.
+    /// The caller holds the lock of this peer.
     fn first_exchange(
         &self,
         device_id: &str,
@@ -2030,7 +2051,7 @@ impl P2pService {
         how: Exchange,
     ) -> P2pResult<u64> {
         self.shared
-            .sync_with(device_id, address, Some(name), how)
+            .sync_locked(device_id, address, Some(name), how)
             .map(|done| done.received_total())
             .inspect_err(|error| {
                 self.shared.set_error(Some(

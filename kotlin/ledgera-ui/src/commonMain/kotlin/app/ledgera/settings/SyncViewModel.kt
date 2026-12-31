@@ -313,7 +313,10 @@ class SyncViewModel(
         mutableState.update { it.copy(enabled = true, searching = false) }
     }
 
-    fun connect(device: SyncNearbyDevice) = tap.connect(device)
+    fun connect(device: SyncNearbyDevice) {
+        dropCancelledNotice()
+        tap.connect(device)
+    }
 
     fun chooseLedger(want: SyncAskWant) = tap.choose(want)
 
@@ -436,6 +439,7 @@ class SyncViewModel(
         show: (SyncLoading) -> Unit,
         work: suspend LocalSyncEngine.() -> SyncJoinResult,
     ): SyncJoinResult? {
+        dropCancelledNotice()
         mutableState.update { it.copy(entering = true, cancelling = false) }
         try {
             var stored = false
@@ -478,6 +482,9 @@ class SyncViewModel(
         refreshNow()
     }
 
+    /** It was about the load before this one. */
+    private fun dropCancelledNotice() = mutableState.update { if (it.notice == LOAD_CANCELLED_NOTICE) it.copy(notice = null) else it }
+
     /** "Cancel" while the ledger of another device is being loaded here. */
     fun cancelLoad() {
         mutableState.update { it.copy(cancelling = true) }
@@ -494,6 +501,7 @@ class SyncViewModel(
     /** The line broke during the first load: begins it again. */
     fun retryLoad() {
         val load = state.value.unfinished ?: return
+        dropCancelledNotice()
         mutableState.update { it.copy(cancelling = false) }
         launchSafely(busy = true) {
             val result = try {

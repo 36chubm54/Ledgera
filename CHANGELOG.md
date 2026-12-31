@@ -211,6 +211,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync: "Cancel" stops the load of a ledger also when the other device is heard on the network at that moment, for one while it shows a pairing code. The load went on in the background and replaced the entries of this device. The message about a cancelled load no longer stays over the next one.
 - Tag color: the window opens on the colors that can be chosen. New tags take colors in palette order and a taken one cannot be pressed, so with 15 tags or more every color in sight did nothing, without a word. Taken colors now come last, faded and explained. The color button also works after the comma that follows a tag, and without a tag it no longer looks as if it could be pressed.
 - "Source code" in About no longer closes the app on a device without a browser.
 - A platform that leaves out a file, clipboard or settings action of the shared screens no longer compiles; such an action used to do nothing without a word.

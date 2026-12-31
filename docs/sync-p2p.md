@@ -275,6 +275,10 @@ not page by page:
   group then, with the load `unfinished`. The same copy is put back when
   entering the group fails half-way. The device that gave its ledger still
   lists this one as paired.
+  From before the group is entered until the load is over, the device holds the
+  lock of this peer, so an announcement heard meanwhile cannot begin the same
+  load in the background. "Cancel" also stops the load whose percent is on the
+  screen, whoever began it.
 - **No waiting for the disk.** A commit waits for the disk several times.
   `ingest` writes nothing when the journal is complete, and the serving device
   notes what it has sent with the last page, not with every one.

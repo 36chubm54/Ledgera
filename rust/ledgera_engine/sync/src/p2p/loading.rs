@@ -28,6 +28,9 @@ pub(crate) struct Loading {
     state: Mutex<Option<State>>,
     owners: AtomicU64,
     cancelled: AtomicBool,
+    /// The load that was on the screen when "Cancel" was pressed, whoever
+    /// began it; 0 = none.
+    stopped: AtomicU64,
 }
 
 /// One load; what it said last leaves the screen with it.
@@ -69,6 +72,10 @@ impl Loading {
     /// Heard before the next page and the next change written.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+        let shown = self.lock().as_ref().map_or(0, |state| state.owner);
+        if shown != 0 {
+            self.stopped.store(shown, Ordering::SeqCst);
+        }
     }
 
     /// `percent` is `None` until the size of the load is known. The number
@@ -106,7 +113,9 @@ impl Loading {
 impl Track<'_> {
     /// An error once the person has stopped the load.
     pub fn show(&self, percent: Option<u8>) -> P2pResult<()> {
-        if self.asked_for && self.loading.cancelled.load(Ordering::SeqCst) {
+        if self.asked_for && self.loading.cancelled.load(Ordering::SeqCst)
+            || self.loading.stopped.load(Ordering::SeqCst) == self.owner
+        {
             return Err(cancelled());
         }
         self.loading.show(self.owner, percent);
@@ -160,6 +169,23 @@ mod tests {
         assert_eq!(written(1000, 1000), Some(100));
         assert_eq!(written(0, 0), Some(100));
         assert_eq!(sent(50, 150), Some(25));
+    }
+
+    #[test]
+    fn cancel_stops_the_load_on_the_screen_whoever_began_it() {
+        let loading = Loading::default();
+        let background = loading.track(false);
+        background.show(Some(10)).unwrap();
+        // The person's own waits for that one to end.
+        loading.begin();
+        loading.cancel();
+        assert!(background.show(Some(20)).is_err());
+        drop(background);
+        assert!(loading.track(true).show(None).is_err());
+        // The press was not about what comes later.
+        loading.track(false).show(None).unwrap();
+        loading.begin();
+        loading.track(true).show(None).unwrap();
     }
 
     #[test]
