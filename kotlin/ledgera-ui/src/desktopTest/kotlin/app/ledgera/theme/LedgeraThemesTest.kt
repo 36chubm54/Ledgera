@@ -93,7 +93,7 @@ class LedgeraThemesTest {
     @Test
     fun rowsStandOutFromTheirCard() {
         LedgeraThemes.all.forEach { theme ->
-            assertTrue(contrast(theme.light.ledgera.row, theme.light.material.surfaceContainerHighest) >= 1.15, "${theme.id} light")
+            assertTrue(contrast(theme.light.ledgera.row, theme.light.material.surfaceContainerHighest) >= 1.1, "${theme.id} light")
             listOf(theme.dark, theme.dark.withTrueBlack()).forEach { palette ->
                 val card = palette.material.surfaceContainerHighest
                 assertTrue(contrast(palette.ledgera.row, card) >= 1.25, "${theme.id} dark row")

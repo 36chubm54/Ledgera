@@ -503,7 +503,7 @@ private fun lightPalette(
         onWarningContainer = c(onWarningContainer),
         success = c(success),
         muted = c(muted),
-        row = lerp(c(surface), c(surfaceVariant), 0.55f),
+        row = lerp(c(surface), c(surfaceVariant), 0.33f),
         rowMarked = c(primaryContainer),
     ),
 )
