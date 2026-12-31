@@ -1125,10 +1125,14 @@ private fun EditOperationDialog(
         baseCurrency = baseCurrency,
     )
 
+    if (LocalViewOnly.current) {
+        ViewOnlyEntryDialog(operationFacts(draft, wallets, LocalAppLocalization.current), onCancel)
+        return
+    }
     FormDialog(
         onDismissRequest = onCancel,
         properties = openFormProperties(touched),
-        title = { LText(if (LocalViewOnly.current) "View only" else "Edit operation") },
+        title = { LText("Edit operation") },
         text = {
             Column(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
@@ -1160,11 +1164,9 @@ private fun EditOperationDialog(
             }
         },
         confirmButton = {
-            WhenEditable {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DestructiveTextButton(onDelete, "Delete")
-                    Button(onClick = onSave, enabled = validationError == null) { LText("Save") }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DestructiveTextButton(onDelete, "Delete")
+                Button(onClick = onSave, enabled = validationError == null) { LText("Save") }
             }
         },
         dismissButton = {
@@ -1280,10 +1282,14 @@ private fun EditTransferDialog(
         wallets = wallets,
     )
 
+    if (LocalViewOnly.current) {
+        ViewOnlyEntryDialog(transferFacts(draft, wallets, LocalAppLocalization.current), onCancel)
+        return
+    }
     FormDialog(
         onDismissRequest = onCancel,
         properties = openFormProperties(touched),
-        title = { LText(if (LocalViewOnly.current) "View only" else "Edit transfer #${draft.id}") },
+        title = { LText("Edit transfer #${draft.id}") },
         text = {
             Column(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
@@ -1347,12 +1353,10 @@ private fun EditTransferDialog(
             }
         },
         confirmButton = {
-            WhenEditable {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DestructiveTextButton(onDelete, "Delete", enabled = !submitting)
-                    Button(onClick = onSave, enabled = validationError == null && !submitting) {
-                        LText(if (submitting) "Saving..." else "Save")
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DestructiveTextButton(onDelete, "Delete", enabled = !submitting)
+                Button(onClick = onSave, enabled = validationError == null && !submitting) {
+                    LText(if (submitting) "Saving..." else "Save")
                 }
             }
         },

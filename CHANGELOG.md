@@ -216,6 +216,7 @@ This project adheres to Semantic Versioning.
 
 - Budgets: a budget for the category "Mandatory" counts mandatory payments by itself. Without "Include mandatory" it always stayed at zero, without a word (Tkinter does so too). The form says whether such payments count.
 - Forms: a category, a note or a tag typed in full is no longer suggested once more; the suggestion covered the next field and took its tap.
+- A profile in the archive shows an operation or a transfer as text with "Close", not as a form with "Cancel" that looks as if it could be filled in.
 - "Join a group" in the sync settings did not open again after a cancelled load, or after another join, until the app was restarted.
 - Sync: a device behind NAT on the same computer (an emulator, a virtual machine) could be remembered at the computer's own address. Such an address is now forgotten, without an error on the screen, and the device exchanges from its side.
 - Dashboard: a goal with enough money counts as completed and is marked "Reached"; it counted only after "Complete" was pressed (Tkinter counts it so). The card says which money the goals count.

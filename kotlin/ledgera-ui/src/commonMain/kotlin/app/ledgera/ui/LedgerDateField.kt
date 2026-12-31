@@ -219,7 +219,7 @@ fun LedgerDateField(
 
 private const val MILLIS_PER_DAY = 86_400_000L
 
-private fun displayDate(value: String): String {
+internal fun displayDate(value: String): String {
     val normalized = value.trim()
     return DateValidation.formatYmdToDmy(normalized).ifBlank { normalized }
 }

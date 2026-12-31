@@ -75,6 +75,8 @@ fun main(args: Array<String>) {
                 syncStore = InMemorySyncSettingsStore(),
                 cloudStore = InMemoryCloudSettingsStore(),
                 deviceName = "Preview",
+                // -Dledgera.preview.viewOnly=true: a profile in the archive.
+                viewOnly = System.getProperty("ledgera.preview.viewOnly") == "true",
                 importFiles = { null },
                 distributionReserveDays = 5,
                 storeDispatcher = Dispatchers.IO,
