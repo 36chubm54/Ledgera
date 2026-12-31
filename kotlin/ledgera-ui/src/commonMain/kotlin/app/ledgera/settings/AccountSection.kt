@@ -704,15 +704,20 @@ internal fun RecoveryKeyContent(
     )
     LText(warning, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { copied = fileActions.copyText(key) }) { LText(if (copied) "Copied" else "Copy") }
+        OutlinedButton(onClick = {
+            copied = fileActions.copySecret(key)
+            if (!copied) onSaved(null, "The recovery key could not be copied")
+        }) { LText(if (copied) "Copied" else "Copy") }
         OutlinedButton(onClick = {
             val text = (listOf("Ledgera recovery key") + fileLines)
                 .joinToString("\n\n", postfix = "\n") { if (it == key) it else localization.text(it) }
-            runCatching { fileActions.saveRecoveryKey(text) }
-                .onSuccess { onSaved(it, null) }
-                .onFailure {
-                    onSaved(null, (it as? RecoveryKeyPlaceException)?.message ?: "The recovery key could not be saved to the file")
-                }
+            fileActions.saveRecoveryKey(text) { result ->
+                result
+                    .onSuccess { onSaved(it, null) }
+                    .onFailure {
+                        onSaved(null, (it as? RecoveryKeyPlaceException)?.message ?: "The recovery key could not be saved to the file")
+                    }
+            }
         }) { LText("Save to file") }
     }
 }

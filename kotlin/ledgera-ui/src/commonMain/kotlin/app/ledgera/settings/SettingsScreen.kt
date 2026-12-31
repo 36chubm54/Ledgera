@@ -137,12 +137,13 @@ interface SettingsFileActions {
     /** [protectedCopy] decides the extension: `.ledgera` or `.json`. */
     fun saveBackupPath(protectedCopy: Boolean, onChosen: (SaveTarget) -> Unit)
     /**
-     * Asks where to save the recovery key and writes [text] there: the path, or null when
-     * cancelled. Throws [RecoveryKeyPlaceException] for a folder of Ledgera itself, and when writing fails.
+     * Asks where to save the recovery key and writes [text] there. [onResult] gets the place as the person
+     * knows it, or what went wrong: [RecoveryKeyPlaceException] for a folder of Ledgera itself. Cancelled, it
+     * is not called. No default here and below: a platform without them would have buttons that do nothing.
      */
-    fun saveRecoveryKey(text: String): String? = null
-    /** Puts [text] on the clipboard; false when there is none. */
-    fun copyText(text: String): Boolean = false
+    fun saveRecoveryKey(text: String, onResult: (Result<String>) -> Unit)
+    /** Puts a secret on the clipboard; false when that failed. */
+    fun copySecret(text: String): Boolean
 }
 
 /** Next to the ledger the key would protect nothing. */
@@ -151,6 +152,8 @@ class RecoveryKeyPlaceException : Exception("This folder holds Ledgera's own dat
 object NoSettingsFileActions : SettingsFileActions {
     override fun openBackupPath(onChosen: (path: String) -> Unit) = Unit
     override fun saveBackupPath(protectedCopy: Boolean, onChosen: (SaveTarget) -> Unit) = Unit
+    override fun saveRecoveryKey(text: String, onResult: (Result<String>) -> Unit) = Unit
+    override fun copySecret(text: String) = false
 }
 
 @Composable

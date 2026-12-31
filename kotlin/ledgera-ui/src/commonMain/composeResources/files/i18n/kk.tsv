@@ -1029,6 +1029,7 @@ Your other devices moved to a new group key: pair this device again	Басқа �
 Changes from a device with an old group key were skipped: pair that device again	Ескі топ кілті бар құрылғының өзгерістері өткізілді: сол құрылғыны қайта жұптаңыз
 Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online	Қалпына келтіру кілтімен қалпына келтірілді. Бұрынғы жазбалар {path} файлына сақталды. Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді
 Restored with the recovery key. The ledger arrives when another device of the account goes online	Қалпына келтіру кілтімен қалпына келтірілді. Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді
+The recovery key could not be copied	Қалпына келтіру кілтін көшіру мүмкін болмады
 The recovery key could not be saved to the file	Қалпына келтіру кілтін файлға сақтау мүмкін болмады
 The recovery key was saved to {path}	Қалпына келтіру кілті {path} файлына сақталды
 The recovery key was deleted	Қалпына келтіру кілті жойылды
