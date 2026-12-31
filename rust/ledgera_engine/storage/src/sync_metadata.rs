@@ -58,6 +58,7 @@ pub const SYNCED_TABLES: &[&str] = &[
 /// of the parent. `(child, child fk column, parent, parent key)`.
 pub const CHILD_TABLES: &[(&str, &str, &str, &str)] = &[
     ("record_tags", "record_id", "records", "id"),
+    ("goal_sources", "goal_id", "goals", "id"),
     (
         "distribution_snapshot_values",
         "snapshot_month",

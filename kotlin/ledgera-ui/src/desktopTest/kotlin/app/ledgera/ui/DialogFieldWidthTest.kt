@@ -33,7 +33,7 @@ class DialogFieldWidthTest {
     fun asset() = fills { AssetDialog(null, dashboard) {} }
 
     @Test
-    fun goal() = fills { GoalDialog(dashboard) {} }
+    fun goal() = fills { GoalDialog(null, dashboard) {} }
 
     @Test
     fun distributionItem() = fills {

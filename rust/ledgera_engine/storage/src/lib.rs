@@ -647,7 +647,8 @@ pub use record_links::{
 pub use audit::{AuditFindingRow, audit_run, audit_run_for_date};
 pub use dashboard::{
     AssetBreakdownPayload, AssetPayload, AssetSnapshotUpdatePayload, CapitalPointPayload,
-    DashboardPayload, GoalPayload, asset_add_snapshot, asset_activate, asset_add_snapshots_bulk,
+    DashboardPayload, GoalAmount, GoalDraft, GoalMoney, GoalPayload, ensure_goal_sources_schema,
+    goal_add, goal_amount, goal_update, asset_add_snapshot, asset_activate, asset_add_snapshots_bulk,
     asset_create, asset_deactivate, asset_delete, asset_erase, asset_rows, asset_update, dashboard_payload, goal_create, goal_delete,
     goal_rows, goal_set_completed,
 };
@@ -737,6 +738,7 @@ fn bring_up_to_date(conn: &Connection, created: bool) -> StorageResult<()> {
     ensure_wallet_profile_schema(conn)?;
     ensure_mandatory_confirm_schema(conn)?;
     dashboard::ensure_asset_history_schema(conn)?;
+    ensure_goal_sources_schema(conn)?;
     link_earlier_payments_once(conn)?;
     conn.execute(
         "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('base_currency', 'KZT')",

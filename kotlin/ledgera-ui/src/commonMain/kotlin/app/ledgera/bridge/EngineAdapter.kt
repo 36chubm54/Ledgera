@@ -74,6 +74,9 @@ import app.ledgera.model.DistributionSubitem
 import app.ledgera.model.DistributionValidationError
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardGoal
+import app.ledgera.model.GoalAmount
+import app.ledgera.model.GoalMoney
+import app.ledgera.model.GoalRequest
 import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.MandatoryTemplateQuote
 import app.ledgera.model.MandatoryTemplateQuoteRequest
@@ -180,7 +183,10 @@ interface DashboardEngine : LedgerSource {
     /** Removes the asset with its snapshots, from the past months too. */
     suspend fun eraseDashboardAsset(assetId: Long) = Unit
     suspend fun dashboardGoals(): List<DashboardGoal> = emptyList()
-    suspend fun createDashboardGoal(title: String, targetAmount: String, currency: String, targetDate: String?, note: String): DashboardGoal = error("Dashboard is unavailable")
+    suspend fun createDashboardGoal(request: GoalRequest): DashboardGoal = error("Dashboard is unavailable")
+    suspend fun updateDashboardGoal(goalId: Long, request: GoalRequest): DashboardGoal = error("Dashboard is unavailable")
+    /** What a goal in [currency] would count now, before it is saved. */
+    suspend fun dashboardGoalAmount(currency: String, money: GoalMoney): GoalAmount = error("Dashboard is unavailable")
     suspend fun setDashboardGoalCompleted(goalId: Long, completed: Boolean) = Unit
     suspend fun deleteDashboardGoal(goalId: Long) = Unit
 }

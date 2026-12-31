@@ -1,5 +1,6 @@
 package app.ledgera.dashboard
 
+import app.ledgera.model.GoalRequest
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -30,7 +31,7 @@ class DashboardRevealTest {
             fun run(millis: Int) = repeat(millis / 16) { scene.render(++time * 16_000_000).close() }
             run(200)
 
-            viewModel.createGoal("Emergency", "100", "KZT", null, "")
+            viewModel.createGoal(GoalRequest("Emergency", "100", "KZT", null))
             run(3000)
             assertEquals(0, scroll.value, "the goals are on screen")
             assertNull(viewModel.state.value.highlight)

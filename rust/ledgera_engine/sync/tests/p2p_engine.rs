@@ -4,7 +4,7 @@
 use ledgera_engine_storage::{
     BudgetCreatePayload, budget_create, budget_delete, budget_update_limit,
     distribution_create_item, distribution_create_subitem, distribution_update_item_pct,
-    goal_create, goal_delete, goal_set_completed,
+    GoalDraft, GoalMoney, delete_wallet, goal_add, goal_create, goal_delete, goal_set_completed, goal_update,
     asset_activate, asset_add_snapshot, asset_create, asset_deactivate, asset_delete, asset_erase,
     dashboard_payload, debt_create, debt_register_payment_validated, export_records_csv,
     import_records_csv, DebtCreatePayload, DebtPaymentRequestPayload,
@@ -431,6 +431,115 @@ fn goals_wallet_profiles_budgets_and_distribution_travel_both_ways() {
     sync(&a, &b);
     assert!(planning(&b)[0].is_empty() && planning(&b)[2].is_empty());
     assert_eq!(planning(&a), planning(&b));
+}
+
+/// Goals with the names of the wallets and assets chosen for them, "chosen" beside those that
+/// somebody chose for.
+fn goal_money(device: &Device) -> Vec<Vec<String>> {
+    device.rows(
+        "SELECT g.uuid, g.title, g.is_completed, COALESCE(w.name, a.name, 'chosen')
+         FROM goals g JOIN goal_sources s ON s.goal_id = g.id
+         LEFT JOIN wallets w ON w.id = s.wallet_id LEFT JOIN assets a ON a.id = s.asset_id",
+    )
+}
+
+fn sources(device: &Device) -> Vec<String> {
+    goal_money(device).into_iter().map(|row| row[3].clone()).collect()
+}
+
+fn marked(device: &Device, wallets: &[&str], assets: &[&str]) -> Option<GoalMoney> {
+    let ids = |table: &str, names: &[&str]| {
+        names
+            .iter()
+            .map(|name| device.one(&format!("SELECT id FROM {table} WHERE name = '{name}'"))[0].parse().unwrap())
+            .collect()
+    };
+    GoalMoney::marked(ids("wallets", wallets), ids("assets", assets))
+}
+
+fn draft<'a>(title: &'a str, money: Option<&'a GoalMoney>) -> GoalDraft<'a> {
+    GoalDraft { title, target_amount: "1000", currency: "KZT", target_date: None, note: "", money }
+}
+
+fn goal_id(device: &Device) -> i64 {
+    device.one("SELECT id FROM goals")[0].parse().unwrap()
+}
+
+/// Two devices with a goal, an asset and two wallets that have other local ids on each.
+fn pair_with_goal(name: &str) -> (Device, Device) {
+    let (a, b) = pair_with_asset(name);
+    add_wallet(&b, "Purse");
+    add_wallet(&a, "Card");
+    sync(&a, &b);
+    goal_add(&a.path, &draft("Flat", None), "2026-06-01").unwrap();
+    sync(&a, &b);
+    (a, b)
+}
+
+fn goal_change(device: &Device) -> ledgera_engine_sync::p2p::Change {
+    device.engine.ingest().unwrap();
+    let (changes, _) = device.engine.changes_since(0, 1000, None).unwrap();
+    changes.into_iter().rfind(|change| change.table == "goals").unwrap()
+}
+
+#[test]
+fn the_money_chosen_for_a_goal_travels_both_ways() {
+    let (a, b) = pair_with_goal("goal-money");
+    let version = |device: &Device| goal_change(device).payload.unwrap()["v"].as_i64().unwrap();
+    assert_eq!(version(&a), 1, "an older build reads a goal nobody chose money for");
+
+    let money = marked(&a, &["Card"], &["Broker"]);
+    goal_update(&a.path, goal_id(&a), &draft("Flat", money.as_ref())).unwrap();
+    assert_eq!(version(&a), 2, "an older build asks for an update");
+    sync(&a, &b);
+    assert_eq!(sources(&b), ["Broker", "Card", "chosen"]);
+
+    let money = marked(&b, &["Purse"], &["Broker"]);
+    goal_update(&b.path, goal_id(&b), &draft("House", money.as_ref())).unwrap();
+    sync(&a, &b);
+    assert_eq!(sources(&a), ["Broker", "Purse", "chosen"]);
+    assert_eq!(goal_money(&a), goal_money(&b));
+
+    goal_update(&a.path, goal_id(&a), &draft("House", None)).unwrap();
+    sync(&a, &b);
+    assert!(goal_money(&b).is_empty(), "all the money again");
+    assert!(b.rows("SELECT uuid FROM sync_pending").is_empty());
+}
+
+#[test]
+fn a_wallet_deleted_elsewhere_does_not_hold_back_the_goal_it_was_chosen_for() {
+    let (a, b) = pair_with_goal("goal-money-gone");
+    let card: i64 = b.one("SELECT id FROM wallets WHERE name = 'Card'")[0].parse().unwrap();
+    delete_wallet(&b.path, card).unwrap();
+    b.engine.ingest().unwrap();
+    let money = marked(&a, &["Card", "Purse"], &[]);
+    goal_update(&a.path, goal_id(&a), &draft("House", money.as_ref())).unwrap();
+    sync(&a, &b);
+    sync(&a, &b);
+    assert_eq!(sources(&b), ["Purse", "chosen"]);
+    assert_eq!(goal_money(&a), goal_money(&b));
+    assert!(b.rows("SELECT uuid FROM sync_pending").is_empty());
+}
+
+#[test]
+fn an_edit_of_an_older_build_leaves_the_money_of_the_goal() {
+    let (a, b) = pair_with_goal("goal-money-old");
+    // The edit of a build that knows no `goal_sources`, made after the choice.
+    let money = marked(&a, &["Card"], &[]);
+    goal_update(&a.path, goal_id(&a), &draft("Flat", money.as_ref())).unwrap();
+    a.engine.ingest().unwrap();
+    later();
+    goal_set_completed(&b.path, goal_id(&b), true).unwrap();
+    let mut old = goal_change(&b);
+    old.payload.as_mut().unwrap()["children"].as_object_mut().unwrap().clear();
+    a.engine.apply(&[old]).unwrap();
+    assert_eq!(sources(&a), ["Card", "chosen"]);
+
+    // That device, updated, gets the money too.
+    sync(&a, &b);
+    assert_eq!(sources(&b), ["Card", "chosen"]);
+    assert_eq!(goal_money(&a), goal_money(&b));
+    assert_eq!(goal_money(&b)[0][2], "1", "and the edit stays");
 }
 
 /// The device as a build without the days of an asset keeps it.

@@ -1632,7 +1632,14 @@ This copy is no longer there	Этой копии больше нет
 Joined the group of {name}. Your previous entries are kept: Settings, Data	Устройство присоединилось к группе {name}. Прежние записи сохранены: «Настройки», «Данные»
 Joined the group of {name}. Your previous entries are kept: Settings, Data. The ledger is still on its way: keep both devices on, it arrives by itself	Устройство присоединилось к группе {name}. Прежние записи сохранены: «Настройки», «Данные». Учёт ещё не загружен: держите оба устройства включёнными, он придёт сам
 Restored with the recovery key. Your previous entries are kept: Settings, Data. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Прежние записи сохранены: «Настройки», «Данные». Учёт придёт, когда другое устройство аккаунта будет в сети
-Every goal counts all the money in its currency: the wallets and the active assets	Каждая цель учитывает все деньги в своей валюте: кошельки и действующие активы
 Reached	Достигнута
 Mandatory payments count in this budget	Обязательные платежи учитываются в этом бюджете
 Mandatory payments do not count in this budget	Обязательные платежи не учитываются в этом бюджете
+All wallets and assets in {currency}	Все кошельки и активы в {currency}
+The wallets and assets chosen for this goal are gone. Choose others.	Выбранных для этой цели кошельков и активов больше нет. Выберите другие.
+Edit goal	Изменить цель
+Money for this goal	Деньги на эту цель
+Mark where it is. With nothing marked, all wallets and assets in the currency of the goal count.	Отметьте, где они лежат. Если ничего не отметить, считаются все кошельки и активы в валюте цели.
+Saved up: {amount}	Накоплено: {amount}
+Already chosen for "{goal}": both goals will count this money	Уже у цели «{goal}»: сумма посчитается у обеих
+Already chosen for other goals: {goals}. Each will count this money	Уже у других целей: {goals}. Сумма посчитается у каждой

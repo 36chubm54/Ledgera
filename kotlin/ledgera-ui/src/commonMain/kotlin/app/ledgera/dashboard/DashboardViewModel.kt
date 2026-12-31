@@ -6,6 +6,9 @@ import app.ledgera.bridge.currentVersion
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.model.DashboardSnapshot
+import app.ledgera.model.GoalAmount
+import app.ledgera.model.GoalMoney
+import app.ledgera.model.GoalRequest
 import app.ledgera.operations.CreatedRow
 import app.ledgera.operations.RowHighlight
 import app.ledgera.shell.LatestLoad
@@ -140,10 +143,23 @@ class DashboardViewModel(
     fun deactivateAsset(assetId: Long, day: String) = mutate { engine.deactivateDashboardAsset(assetId, day) }
     fun deleteAsset(assetId: Long, day: String) = mutate { engine.deleteDashboardAsset(assetId, day) }
     fun eraseAsset(assetId: Long) = mutate { engine.eraseDashboardAsset(assetId) }
-    fun createGoal(title: String, target: String, currency: String, date: String?, note: String) = mutate {
-        engine.createDashboardGoal(title, MoneyValidation.normalizeDecimalText(target), currency, date, note)
-            .also { createdRow.remember(DashboardRow.Goal(it.id)) }
+    fun createGoal(request: GoalRequest) = mutate {
+        engine.createDashboardGoal(request.normalized()).also { createdRow.remember(DashboardRow.Goal(it.id)) }
     }
+    fun updateGoal(goalId: Long, request: GoalRequest) = mutate { engine.updateDashboardGoal(goalId, request.normalized()) }
+
+    /** What the goal in the open form would count now; null when it cannot be told. */
+    suspend fun goalAmount(currency: String, money: GoalMoney): GoalAmount? =
+        try {
+            engine.dashboardGoalAmount(currency, money)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            null
+        }
+
+    private fun GoalRequest.normalized() = copy(targetAmount = MoneyValidation.normalizeDecimalText(targetAmount))
+
     fun setGoalCompleted(goalId: Long, completed: Boolean) = mutate { engine.setDashboardGoalCompleted(goalId, completed) }
     fun deleteGoal(goalId: Long) = mutate { engine.deleteDashboardGoal(goalId) }
 

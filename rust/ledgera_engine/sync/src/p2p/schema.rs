@@ -8,7 +8,13 @@ use uuid::Uuid;
 /// Raise it with every new synced table or changed meaning of a field: a build
 /// with a lower number then pauses sync and asks for an update, instead of
 /// silently passing over what it does not know. Edits wait on both sides.
-pub const PAYLOAD_VERSION: i64 = 1;
+///
+/// This is the highest one this build reads. A row goes out with the lowest
+/// that tells all of it (`SyncEngine::encode`), so an older build is stopped
+/// only once somebody uses what it does not know:
+///
+/// * 2: `goal_sources`, the wallets and assets chosen for a goal.
+pub const PAYLOAD_VERSION: i64 = 2;
 
 /// Fixed namespace for deterministic (UUIDv5) identities of natural keys.
 pub const NAMESPACE: Uuid = Uuid::from_u128(0x6f1d3a52_6c1e_4f0e_9a51_1a3d0e5b7c21);
@@ -23,6 +29,12 @@ pub struct ChildSpec {
     pub parent_key: &'static str,
     /// Child column -> referenced table.
     pub fks: &'static [(&'static str, &'static str)],
+    /// The payload version that brought the table. An older build leaves the
+    /// table out of what it sends, which is no wish to empty it.
+    pub since: i64,
+    /// A row that points at something deleted goes with it, instead of
+    /// keeping the parent waiting for what never comes back.
+    pub falls_with_target: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -97,7 +109,17 @@ pub static TABLES: &[TableSpec] = &[
     },
     table("debts"),
     table("assets"),
-    table("goals"),
+    TableSpec {
+        children: &[ChildSpec {
+            table: "goal_sources",
+            parent_column: "goal_id",
+            parent_key: "id",
+            fks: &[("wallet_id", "wallets"), ("asset_id", "assets")],
+            since: 2,
+            falls_with_target: true,
+        }],
+        ..table("goals")
+    },
     table("budgets"),
     TableSpec {
         natural_key: &["name"],
@@ -119,6 +141,8 @@ pub static TABLES: &[TableSpec] = &[
             parent_column: "snapshot_month",
             parent_key: "month",
             fks: &[],
+            since: 1,
+            falls_with_target: false,
         }],
         ..table("distribution_snapshots")
     },
@@ -137,6 +161,8 @@ pub static TABLES: &[TableSpec] = &[
             parent_column: "record_id",
             parent_key: "id",
             fks: &[("tag_id", "tags")],
+            since: 1,
+            falls_with_target: false,
         }],
         // Mandatory auto-payments are generated on every device: the same
         // template and date must end up as one record (the key matches the
