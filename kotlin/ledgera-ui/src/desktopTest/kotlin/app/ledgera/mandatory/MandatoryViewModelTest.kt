@@ -170,7 +170,7 @@ class MandatoryViewModelTest {
         val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
 
         viewModel.refresh()
-        viewModel.selectTemplate(1)
+        viewModel.openEditDialog(1)
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(amountBase = "35", period = "weekly"))
         viewModel.saveTemplate()
 
@@ -186,7 +186,7 @@ class MandatoryViewModelTest {
         val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
 
         viewModel.refresh()
-        viewModel.selectTemplate(1)
+        viewModel.openEditDialog(1)
         fun edit(change: (MandatoryTemplateDraft) -> MandatoryTemplateDraft) =
             viewModel.updateDraft(change(viewModel.state.value.editDraft!!))
         edit { it.copy(period = "weekly") }
@@ -212,7 +212,7 @@ class MandatoryViewModelTest {
         val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
 
         viewModel.refresh()
-        viewModel.selectTemplate(1)
+        viewModel.openEditDialog(1)
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(amountOriginal = "20"))
         viewModel.saveTemplate()
         assertEquals(0, engine.updateCalls)
@@ -230,7 +230,7 @@ class MandatoryViewModelTest {
         val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
 
         viewModel.refresh()
-        viewModel.selectTemplate(1)
+        viewModel.openEditDialog(1)
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(amountBase = "35"))
         viewModel.saveTemplate()
 
@@ -244,7 +244,7 @@ class MandatoryViewModelTest {
         val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
 
         viewModel.refresh()
-        viewModel.selectTemplate(1)
+        viewModel.openEditDialog(1)
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(date = "01.01.2099"))
         viewModel.saveTemplate()
 
@@ -288,7 +288,7 @@ class MandatoryViewModelTest {
     fun theWindowsOverAnEditedTemplateKeepWhatWasTyped() {
         val viewModel = MandatoryViewModel(FakeMandatoryEngine(), CoroutineScope(Dispatchers.Unconfined))
         viewModel.refresh()
-        viewModel.selectTemplate(1)
+        viewModel.openEditDialog(1)
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(period = "yearly"))
         fun typed() = viewModel.state.value.editDraft?.period
 
@@ -307,10 +307,30 @@ class MandatoryViewModelTest {
     }
 
     @Test
+    fun aTemplateShowsItsActionsAndHidesThemAgain() {
+        val viewModel = MandatoryViewModel(FakeMandatoryEngine(), CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        assertNull(viewModel.state.value.openTemplateId)
+        viewModel.toggleTemplate(1)
+        assertEquals(1L, viewModel.state.value.openTemplateId)
+        assertNull(viewModel.state.value.editDraft)
+
+        viewModel.openEditDialog()
+        assertEquals(1L, viewModel.state.value.editDraft?.id)
+        viewModel.closeEditDialog()
+        viewModel.refresh()
+        assertEquals(1L, viewModel.state.value.openTemplateId, "still open after the form and a refresh")
+
+        viewModel.toggleTemplate(1)
+        assertNull(viewModel.state.value.openTemplateId)
+        assertEquals(1L, viewModel.state.value.selectedTemplateId, "the shortcuts still have their template")
+    }
+
+    @Test
     fun anUntouchedTemplateFormClosesWhenItsPaymentIsAdded() {
         val viewModel = MandatoryViewModel(FakeMandatoryEngine(), CoroutineScope(Dispatchers.Unconfined))
         viewModel.refresh()
-        viewModel.selectTemplate(1)
+        viewModel.openEditDialog(1)
         viewModel.openAddToRecordsDialog()
         viewModel.addToRecords()
         assertNull(viewModel.state.value.editDraft)
@@ -449,7 +469,7 @@ class MandatoryViewModelTest {
         val engine = FakeMandatoryEngine(templates)
         val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
         viewModel.refresh()
-        viewModel.selectTemplate(1)
+        viewModel.openEditDialog(1)
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(period = "yearly"))
 
         templates[0] = mandatoryTemplate(amountOriginal = "45.00", amountBase = "45.00")
@@ -468,7 +488,7 @@ class MandatoryViewModelTest {
         val templates = mutableListOf(mandatoryTemplate())
         val viewModel = MandatoryViewModel(FakeMandatoryEngine(templates), CoroutineScope(Dispatchers.Unconfined))
         viewModel.refresh()
-        viewModel.selectTemplate(1)
+        viewModel.openEditDialog(1)
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(period = "yearly"))
         templates[0] = mandatoryTemplate(period = "weekly")
         viewModel.reloadQuietly(reportFailure = true)
@@ -489,7 +509,7 @@ class MandatoryViewModelTest {
         val engine = FakeMandatoryEngine(templates)
         val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
         viewModel.refresh()
-        viewModel.selectTemplate(1)
+        viewModel.openEditDialog(1)
         viewModel.openAddToRecordsDialog()
         viewModel.requestDeleteSelectedTemplate()
 

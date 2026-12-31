@@ -15,7 +15,7 @@ class PressShapeTest {
         .let { File(it, "src/commonMain/kotlin") }
 
     /** They fill a card, and the card cuts them. */
-    private val insideCards = mapOf("InitialSetupWizard.kt" to 2)
+    private val insideCards = mapOf("InitialSetupWizard.kt" to 2, "ExpandingCard.kt" to 1)
 
     @Test
     fun everyPressedElementIsCutToItsShape() {

@@ -55,6 +55,9 @@ object LedgeraMotion {
     const val FEEDBACK_MILLIS = 160
     const val ENTER_MILLIS = 320
 
+    /** From one place to another: a row that opens under a click. */
+    const val PLACE_MILLIS = 200
+
     fun <T> feedback(): FiniteAnimationSpec<T> = tween(FEEDBACK_MILLIS, easing = easing)
 
     fun <T> enter(): FiniteAnimationSpec<T> = tween(ENTER_MILLIS, easing = easing)

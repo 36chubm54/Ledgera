@@ -110,6 +110,7 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Payments: a click on a template smoothly opens "Edit", "Add to records" and "Delete" under it, and another one hides them. The form of a template keeps only "Cancel" and "Save".
 - Dashboard: "Asset structure" is a bar of shares under the capital chart in a narrow window, where the ring took the height of a chart; beside the chart in a wide window it stays a ring. The share of each category stands beside its name.
 - The "Mandatory" tab is called "Payments"; the list on it is headed "Mandatory payments". The data and the word in the reports stay.
 - First-launch wizard and the new-profile form choose the currency of the country the device is in, and the wizard its regional format: by the country set in Windows or the format of money in Linux, then by the time zone. No permission and no location are asked for. It used to follow the language of the system, so "Russian (Russia)" gave roubles in Kazakhstan. KZT stays where the country is not known. Installations in use keep their regional format.
