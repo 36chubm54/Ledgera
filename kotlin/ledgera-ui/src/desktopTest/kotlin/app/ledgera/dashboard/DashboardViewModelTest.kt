@@ -3,6 +3,10 @@ package app.ledgera.dashboard
 import app.ledgera.bridge.DashboardEngine
 import app.ledgera.model.money
 import app.ledgera.model.DashboardAsset
+import app.ledgera.model.GoalAmount
+import app.ledgera.model.GoalMoney
+import app.ledgera.model.GoalRequest
+import app.ledgera.model.WalletOption
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardSnapshot
@@ -18,7 +22,7 @@ class DashboardViewModelTest {
     fun updateNoticeSurvivesTheReloadThatFollowsIt() {
         val viewModel = DashboardViewModel(FakeDashboardEngine(), CoroutineScope(Dispatchers.Unconfined))
 
-        viewModel.createGoal("Emergency", "100", "KZT", null, "")
+        viewModel.createGoal(GoalRequest("Emergency", "100", "KZT", null))
 
         assertEquals("Dashboard updated", viewModel.state.value.notice)
         assertEquals(false, viewModel.state.value.loading)
@@ -39,7 +43,7 @@ class DashboardViewModelTest {
             listOf(DashboardAssetSnapshotUpdate(1, "13,50", ""), DashboardAssetSnapshotUpdate(2, "", "")),
             "2026-01-04",
         )
-        viewModel.createGoal("Emergency", "100,25", "KZT", null, "")
+        viewModel.createGoal(GoalRequest("Emergency", "100,25", "KZT", null))
 
         assertEquals("10.50", engine.createdAssetValue)
         assertEquals("11.50", engine.updatedAssetValue)
@@ -59,7 +63,7 @@ class DashboardViewModelTest {
         viewModel.highlightShown(asset)
         assertNull(viewModel.state.value.highlight)
 
-        viewModel.createGoal("Emergency", "100", "KZT", null, "")
+        viewModel.createGoal(GoalRequest("Emergency", "100", "KZT", null))
         val goal = assertNotNull(viewModel.state.value.highlight)
         assertEquals(DashboardRow.Goal(1), goal.key)
         viewModel.highlightShown(goal)
@@ -100,7 +104,10 @@ class DashboardViewModelTest {
     }
 }
 
-internal class FakeDashboardEngine(assets: List<DashboardAsset> = emptyList()) : DashboardEngine {
+internal class FakeDashboardEngine(
+    assets: List<DashboardAsset> = emptyList(),
+    private val wallets: List<WalletOption> = emptyList(),
+) : DashboardEngine {
     private val assets = assets.toMutableList()
 
     /** As a sync brings it. */
@@ -114,6 +121,7 @@ internal class FakeDashboardEngine(assets: List<DashboardAsset> = emptyList()) :
     var bulkSnapshotValues: List<String> = emptyList()
     var bulkSnapshotAssets: List<Long> = emptyList()
     var createdGoalTarget: String? = null
+    var updatedGoal: GoalRequest? = null
     var snapshotLoads = 0
 
     override suspend fun dashboardSnapshot(): DashboardSnapshot {
@@ -130,6 +138,7 @@ internal class FakeDashboardEngine(assets: List<DashboardAsset> = emptyList()) :
             assetBreakdown = emptyList(),
             assets = assets.toList(),
             goals = goals.toList(),
+            wallets = wallets,
         )
     }
 
@@ -178,23 +187,29 @@ internal class FakeDashboardEngine(assets: List<DashboardAsset> = emptyList()) :
         return emptyList()
     }
 
-    override suspend fun createDashboardGoal(
-        title: String,
-        targetAmount: String,
-        currency: String,
-        targetDate: String?,
-        note: String,
-    ) = DashboardGoal(
-        id = goals.size + 1L,
-        title = title,
-        targetAmount = money(targetAmount.also { createdGoalTarget = it }, currency),
-        currency = currency,
-        targetDate = targetDate,
+    override suspend fun createDashboardGoal(request: GoalRequest) =
+        goal(goals.size + 1L, request).also { goals += it }
+
+    override suspend fun updateDashboardGoal(goalId: Long, request: GoalRequest): DashboardGoal {
+        updatedGoal = request
+        return goal(goalId, request).also { updated -> goals.replaceAll { if (it.id == goalId) updated else it } }
+    }
+
+    override suspend fun dashboardGoalAmount(currency: String, money: GoalMoney): GoalAmount =
+        GoalAmount(money("${money.walletIds.size + 10 * money.assetIds.size}.00", currency))
+
+    private fun goal(id: Long, request: GoalRequest) = DashboardGoal(
+        id = id,
+        title = request.title,
+        targetAmount = money(request.targetAmount.also { createdGoalTarget = it }, request.currency),
+        currency = request.currency,
+        targetDate = request.targetDate,
         isCompleted = false,
         createdAt = "2026-01-01",
-        note = note,
-        currentAmount = money("0.00", currency),
-    ).also { goals += it }
+        note = request.note,
+        currentAmount = money("0.00", request.currency),
+        money = request.money.takeIf { it.walletIds.isNotEmpty() || it.assetIds.isNotEmpty() },
+    )
 }
 
 internal fun asset(id: Long = 1, name: String = "Savings", category: String = "bank") = DashboardAsset(

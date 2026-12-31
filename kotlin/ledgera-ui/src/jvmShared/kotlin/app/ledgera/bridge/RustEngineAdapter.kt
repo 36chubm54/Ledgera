@@ -160,6 +160,9 @@ import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.model.DashboardAssetBreakdown
 import app.ledgera.model.DashboardCapitalPoint
 import app.ledgera.model.DashboardGoal
+import app.ledgera.model.GoalAmount
+import app.ledgera.model.GoalMoney
+import app.ledgera.model.GoalRequest
 import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.ReportFilters
 import app.ledgera.model.WalletBalanceSeries
@@ -455,8 +458,14 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     override suspend fun deleteDashboardAsset(assetId: Long, day: String) = onEngine { engine.dashboardDeleteAsset(assetId, day) }
     override suspend fun eraseDashboardAsset(assetId: Long) = onEngine { engine.dashboardEraseAsset(assetId) }
     override suspend fun dashboardGoals(): List<DashboardGoal> = onEngine { engine.dashboardGoals().map(::toDashboardGoal) }
-    override suspend fun createDashboardGoal(title: String, targetAmount: String, currency: String, targetDate: String?, note: String): DashboardGoal = onEngine {
-        engine.dashboardCreateGoal(title, targetAmount, currency, targetDate, note).let(::toDashboardGoal)
+    override suspend fun createDashboardGoal(request: GoalRequest): DashboardGoal = onEngine {
+        engine.dashboardCreateGoal(request.toNative()).let(::toDashboardGoal)
+    }
+    override suspend fun updateDashboardGoal(goalId: Long, request: GoalRequest): DashboardGoal = onEngine {
+        engine.dashboardUpdateGoal(goalId, request.toNative()).let(::toDashboardGoal)
+    }
+    override suspend fun dashboardGoalAmount(currency: String, money: GoalMoney): GoalAmount = onEngine {
+        engine.dashboardGoalAmount(currency, money.walletIds, money.assetIds).let { GoalAmount(it.amount.toMoney(), it.missingRates) }
     }
     override suspend fun setDashboardGoalCompleted(goalId: Long, completed: Boolean) = onEngine { engine.dashboardSetGoalCompleted(goalId, completed) }
     override suspend fun deleteDashboardGoal(goalId: Long) = onEngine { engine.dashboardDeleteGoal(goalId) }
@@ -1772,7 +1781,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     private fun toDistributionMonthly(value: app.ledgera.engine.DistributionMonthlyDto) = DistributionMonthlyResult(value.month, value.netIncomeBase.toMoney(), value.isNegative, value.items.map(::toDistributionItem))
     private fun toDistributionFrozenRow(value: app.ledgera.engine.DistributionFrozenRowDto) = DistributionFrozenRow(value.month, value.columns.map { DistributionColumn(it.key, it.label, it.value) }, value.isNegative, value.autoFixed)
     private fun toDashboardAsset(value: app.ledgera.engine.AssetDto) = DashboardAsset(value.id, value.name, value.category, value.currency, value.isActive, value.createdAt, value.note, value.currentValue.toMoney(), value.currentSnapshotDate)
-    private fun toDashboardGoal(value: app.ledgera.engine.GoalDto) = DashboardGoal(value.id, value.title, value.targetAmount.toMoney(), value.currency, value.targetDate, value.isCompleted, value.createdAt, value.note, value.currentAmount.toMoney(), value.assetIds)
+    private fun toDashboardGoal(value: app.ledgera.engine.GoalDto) = DashboardGoal(value.id, value.title, value.targetAmount.toMoney(), value.currency, value.targetDate, value.isCompleted, value.createdAt, value.note, value.currentAmount.toMoney(), value.assetIds, value.money?.let { GoalMoney(it.walletIds, it.assetIds) })
     private fun app.ledgera.engine.DashboardDto.toDashboardSnapshot() = DashboardSnapshot(
         baseCurrency = baseCurrency,
         netWorth = netWorth.toMoney(),
@@ -1785,9 +1794,20 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         assetBreakdown = assetBreakdown.map { DashboardAssetBreakdown(it.label, it.amountBase.toMoney(), it.assetCount, it.color) },
         assets = assets.map(::toDashboardAsset),
         goals = goals.map(::toDashboardGoal),
+        wallets = currentWalletOptions(engine.listWallets(), wallets),
         missingRates = missingRates,
     )
 }
+
+private fun GoalRequest.toNative() = app.ledgera.engine.GoalRequestDto(
+    title = title,
+    targetAmount = targetAmount,
+    currency = currency,
+    targetDate = targetDate,
+    note = note,
+    walletIds = money.walletIds,
+    assetIds = money.assetIds,
+)
 
 private fun ReportFilters.toNative() = NativeReportFiltersDto(
     walletId = walletId,

@@ -160,6 +160,15 @@ object DateValidation {
         return "%s %02d:%02d".format(formatDmy(moment.date), moment.minuteOfDay / 60, moment.minuteOfDay % 60)
     }
 
+    /** [formatMoment] of each, with the seconds where the minute alone would name two of them alike. */
+    fun formatMoments(epochSeconds: List<Long>): List<String> {
+        val minutes = epochSeconds.map(::formatMoment)
+        val alike = minutes.groupingBy { it }.eachCount()
+        return epochSeconds.zip(minutes) { moment, minute ->
+            if (alike.getValue(minute) > 1) "$minute:%02d".format(moment.mod(60)) else minute
+        }
+    }
+
     fun sanitizeDmyInput(value: String): String =
         value.lineSequence()
             .firstOrNull()

@@ -133,9 +133,13 @@ private sealed class DashboardDialog {
     data class DeleteAsset(val asset: DashboardAsset) : DashboardDialog()
     data class DeleteGoal(val goal: DashboardGoal) : DashboardDialog()
     data object CreateGoal : DashboardDialog()
+    data class EditGoal(val goal: DashboardGoal) : DashboardDialog()
 
     /** [EditAsset] that was open when Android ended the app, until the assets are read. */
     data class ReopenAsset(val assetId: Long) : DashboardDialog()
+
+    /** The same for [EditGoal]. */
+    data class ReopenGoal(val goalId: Long) : DashboardDialog()
 
     /** Another device deleted what the window is about. */
     fun isGone(snapshot: DashboardSnapshot): Boolean {
@@ -144,12 +148,16 @@ private sealed class DashboardDialog {
             is DeactivateAsset -> asset.id
             is DeleteAsset -> asset.id
             is DeleteGoal -> return snapshot.goals.none { it.id == goal.id }
+            is EditGoal -> return snapshot.goals.none { it.id == goal.id }
+            is ReopenGoal -> return snapshot.goals.none { it.id == goalId }
             is ReopenAsset -> assetId
             CreateAsset, RefreshAssets, CreateGoal -> return false
         }
         return snapshot.assets.none { it.id == assetId }
     }
 }
+
+private const val GOAL_KEY = "goal:"
 
 /** The forms come back after Android ended the app; a question whether to delete something does not. */
 private val DashboardDialogSaver = Saver<DashboardDialog?, Any>(
@@ -160,6 +168,8 @@ private val DashboardDialogSaver = Saver<DashboardDialog?, Any>(
             DashboardDialog.CreateGoal -> "goal"
             is DashboardDialog.EditAsset -> dialog.asset.id
             is DashboardDialog.ReopenAsset -> dialog.assetId
+            is DashboardDialog.EditGoal -> GOAL_KEY + dialog.goal.id
+            is DashboardDialog.ReopenGoal -> GOAL_KEY + dialog.goalId
             else -> null
         }
     },
@@ -168,6 +178,7 @@ private val DashboardDialogSaver = Saver<DashboardDialog?, Any>(
             "asset" -> DashboardDialog.CreateAsset
             "refresh" -> DashboardDialog.RefreshAssets
             "goal" -> DashboardDialog.CreateGoal
+            is String -> kept.removePrefix(GOAL_KEY).toLongOrNull()?.let(DashboardDialog::ReopenGoal)
             else -> (kept as? Long)?.let(DashboardDialog::ReopenAsset)
         }
     },
@@ -205,9 +216,10 @@ fun DashboardScreen(
             }
             ShortcutCommand.DashboardEdit -> {
                 shortcutController.consume(ShortcutCommand.DashboardEdit)
-                state.snapshot?.assets?.firstOrNull { it.id == state.selectedAssetId }?.let {
-                    dialog = DashboardDialog.EditAsset(it)
-                }
+                val snapshot = state.snapshot
+                (snapshot?.assets?.firstOrNull { it.id == state.selectedAssetId }?.let(DashboardDialog::EditAsset)
+                    ?: snapshot?.goals?.firstOrNull { it.id == state.selectedGoalId }?.let(DashboardDialog::EditGoal))
+                    ?.let { dialog = it }
             }
             ShortcutCommand.DashboardDelete -> {
                 shortcutController.consume(ShortcutCommand.DashboardDelete)
@@ -257,11 +269,12 @@ fun DashboardScreen(
                     }
                 }
                 GoalsCard(
-                    snapshot.goals,
+                    snapshot,
                     state.selectedGoalId,
                     viewModel,
                     flash,
                     rows,
+                    onEdit = { goal -> dialog = DashboardDialog.EditGoal(goal) },
                     onDelete = { goal -> dialog = DashboardDialog.DeleteGoal(goal) },
                     Modifier.fillMaxWidth(),
                 )
@@ -290,6 +303,9 @@ fun DashboardScreen(
         }
         (dialog as? DashboardDialog.ReopenAsset)?.let { reopened ->
             snapshotNow?.assets?.firstOrNull { it.id == reopened.assetId }?.let { dialog = DashboardDialog.EditAsset(it) }
+        }
+        (dialog as? DashboardDialog.ReopenGoal)?.let { reopened ->
+            snapshotNow?.goals?.firstOrNull { it.id == reopened.goalId }?.let { dialog = DashboardDialog.EditGoal(it) }
         }
     }
     dialog?.takeIf { snapshotNow != null || !state.loading }?.let {
@@ -515,10 +531,10 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
 }
 
 @Composable
-private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: DashboardViewModel, flash: RowFlash<DashboardRow>, rows: DashboardRowPlaces, onDelete: (DashboardGoal) -> Unit, modifier: Modifier) {
+private fun GoalsCard(snapshot: DashboardSnapshot, selectedId: Long?, viewModel: DashboardViewModel, flash: RowFlash<DashboardRow>, rows: DashboardRowPlaces, onEdit: (DashboardGoal) -> Unit, onDelete: (DashboardGoal) -> Unit, modifier: Modifier) {
+    val goals = snapshot.goals
     SectionCard("Goals", modifier, contentSpacing = LedgeraSpacing.xs) {
             if (goals.isEmpty()) EmptyState("Goals have not been added")
-            else Caption("Every goal counts all the money in its currency: the wallets and the active assets")
             val phone = LocalPhoneLayout.current
             goals.forEach { goal ->
                 val row = DashboardRow.Goal(goal.id)
@@ -532,6 +548,7 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
                             Text(goal.title, style = MaterialTheme.typography.titleSmall)
                             LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.xs))
                             Text("${goal.currentAmount.regionAmount()} / ${goal.targetAmount.regionAmount()} ${goal.currency} (${(progress * 100).toInt()}%)", color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
+                            GoalSources(goal, snapshot)
                         }
                     },
                     trailing = {
@@ -551,6 +568,7 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
                             val actionsShown = selectedId == goal.id
                             if (actionsShown || !phone) WhenEditable {
                                 Row(Modifier.alpha(if (actionsShown) 1f else 0f)) {
+                                    TextButton(onClick = { onEdit(goal) }, enabled = actionsShown) { LText("Edit") }
                                     if (!goal.isCompleted) {
                                         TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }, enabled = actionsShown) { LText("Complete") }
                                     }
@@ -672,8 +690,9 @@ private fun DashboardDialogHost(
             },
             onDismiss = close,
         )
-        DashboardDialog.CreateGoal -> GoalDialog(viewModel, close)
-        is DashboardDialog.ReopenAsset -> Unit
+        DashboardDialog.CreateGoal -> GoalDialog(null, viewModel, close)
+        is DashboardDialog.EditGoal -> GoalDialog(dialog.goal, viewModel, close)
+        is DashboardDialog.ReopenAsset, is DashboardDialog.ReopenGoal -> Unit
     }
 }
 
@@ -883,40 +902,6 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
         },
         dismissButton = { TextButton(onClick = close) { LText("Cancel") } },
     )
-}
-
-@Composable
-internal fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
-    val initialFocus = rememberInitialFocusRequester()
-    val baseCurrency = viewModel.state.value.snapshot?.baseCurrency.orEmpty()
-    var title by rememberSaveable { mutableStateOf("") }; var target by rememberSaveable { mutableStateOf("") }; var currency by rememberSaveable { mutableStateOf(baseCurrency) }; var date by rememberSaveable { mutableStateOf("") }
-    val validTarget = MoneyValidation.isPositiveMoneyAmount(target)
-    val validDate = date.isBlank() || DateValidation.formatGuiDateToYmd(date) != null
-    val invalid = title.isBlank() || !validTarget || !CurrencyValidation.isValidCurrencyCode(currency) || !validDate
-    fun submitGoal() {
-        viewModel.createGoal(title, target, currency, DateValidation.formatGuiDateToYmd(date), "")
-        close()
-    }
-    FormDialog(onDismissRequest = close, properties = formProperties(title, target, currency, date), title = { LText("Create goal") }, text = { Column(Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
-        LedgerTextField(title, { title = it }, label = { LText("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
-        LedgerTextField(target, { target = it }, label = { LText("Target amount") }, keyboardOptions = AmountKeyboard, singleLine = true, modifier = Modifier.fillMaxWidth())
-        LedgerTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        LedgerDateField(
-            value = date,
-            onValueChange = { date = it },
-            label = "Target date",
-            modifier = Modifier.fillMaxWidth(),
-            required = false,
-            allowFuture = true,
-            externalError = if (!validDate) "Date must use the selected regional date format" else null,
-            showErrorOutline = false,
-            showErrorText = false,
-        )
-        if (title.isBlank()) FormProblem("Title is required")
-        if (!validTarget) FormProblem(if (target.isBlank()) "Target amount is required" else "Target amount must be greater than zero")
-        if (currency.length != 3) FormProblem("Currency must contain 3 letters")
-        if (!validDate) FormProblem("Date must use the selected regional date format")
-    } }, confirmButton = { Button(onClick = ::submitGoal, enabled = !invalid) { LText("Save") } }, dismissButton = { TextButton(onClick = close) { LText("Cancel") } })
 }
 
 private fun parseColor(value: String, fallback: Color): Color = parseHexColor(value) ?: fallback

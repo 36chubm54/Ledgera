@@ -28,6 +28,7 @@ const BACKUP_TABLES: &[&str] = &[
     "assets",
     "asset_snapshots",
     "goals",
+    "goal_sources",
     "budgets",
     "distribution_items",
     "distribution_subitems",
@@ -468,6 +469,19 @@ fn validate_relationships(object: &Map<String, JsonValue>) -> StorageResult<()> 
             )?;
         }
     }
+    if let Some(rows) = object.get("goal_sources").and_then(JsonValue::as_array) {
+        let goals = object
+            .get("goals")
+            .and_then(JsonValue::as_array)
+            .map_or_else(|| Ok(HashSet::new()), |rows| row_id_set("goals", rows))?;
+        for (index, row) in rows.iter().enumerate() {
+            for (column, target) in
+                [("goal_id", &goals), ("wallet_id", &wallets), ("asset_id", &assets)]
+            {
+                validate_reference("goal_sources", index + 1, column, row.get(column), target)?;
+            }
+        }
+    }
     if let Some(rows) = object
         .get("distribution_subitems")
         .and_then(JsonValue::as_array)
@@ -827,7 +841,9 @@ fn validate_backup_date(value: &str, field: &str) -> StorageResult<()> {
 fn validate_payload(conn: &Connection, payload: &JsonValue) -> StorageResult<Vec<JsonValue>> {
     let object = sections(payload)?;
     for table in BACKUP_TABLES {
+        // Copies made before a section existed do not have it.
         if (*table == "budgets"
+            || *table == "goal_sources"
             || *table == "distribution_items"
             || *table == "distribution_subitems"
             || *table == "distribution_snapshots"
@@ -1187,6 +1203,7 @@ pub(crate) fn import_content(
             "tags",
             "debts",
             "asset_snapshots",
+            "goal_sources",
             "assets",
             "goals",
             "distribution_snapshot_values",
@@ -1223,6 +1240,7 @@ pub(crate) fn import_content(
             "assets",
             "asset_snapshots",
             "goals",
+            "goal_sources",
             "distribution_items",
             "distribution_subitems",
             "distribution_snapshots",

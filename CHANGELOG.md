@@ -33,6 +33,7 @@ This project adheres to Semantic Versioning.
 
 ### Added
 
+- Dashboard: a goal can count only the wallets and assets marked for it, in any currency (at the current rate). The form shows what they come to and says when a wallet is already marked for another goal; the card names them under the amount. A goal with nothing marked counts all the money in its currency, as before. Goals can be edited ("Edit", or the shortcut for editing on the dashboard). Update every device together: an earlier version stops exchanging and asks for an update once a goal has marked money. See ADR 0017.
 - Android: the first build of a client (`kotlin/ledgera-android`), version 0.1.0. It opens a ledger of its own on the phone with the shared UI and the Rust engine. Sync, the cloud, encryption, currency rates and phone layouts are not there yet.
 - Android 0.1.1: on a phone the sections stand in a bar at the bottom of the screen, with the less frequent ones under "More". Wide windows keep the side menu.
 - Android 0.1.2: phones have a type scale and spacing of their own. Operations scrolls as one list with the filters folded away, Debts stands in one column, and the buttons of a screen take one line. The desktop looks as before.
@@ -215,6 +216,7 @@ This project adheres to Semantic Versioning.
 ### Fixed
 
 - A device that cancelled its first load stayed among the paired devices of the one that gave the ledger, sometimes with a message that it had changed the sync key.
+- "Entries before replacement": copies made within one minute show the seconds, so they can be told apart.
 - The form of an operation names the categories of the program ("Комиссия", "Обязательные") in the language of the app, as the journal does. It showed "Commission".
 - "Add transfer" with a single wallet says that two active wallets are needed. It stood disabled without a word, and the shortcut opened a form that could not be saved.
 - Android: "Protect the ledger" speaks of the device and its apps. It told of disks, an SSD and "your account", which is about a computer.
@@ -224,7 +226,7 @@ This project adheres to Semantic Versioning.
 - A profile in the archive shows an operation or a transfer as text with "Close", not as a form with "Cancel" that looks as if it could be filled in.
 - "Join a group" in the sync settings did not open again after a cancelled load, or after another join, until the app was restarted.
 - Sync: a device behind NAT on the same computer (an emulator, a virtual machine) could be remembered at the computer's own address. Such an address is now forgotten, without an error on the screen, and the device exchanges from its side.
-- Dashboard: a goal with enough money counts as completed and is marked "Reached"; it counted only after "Complete" was pressed (Tkinter counts it so). The card says which money the goals count.
+- Dashboard: a goal with enough money counts as completed and is marked "Reached"; it counted only after "Complete" was pressed (Tkinter counts it so).
 - Android: the entries that "Replace with the group's data" replaced can be reached. Settings, "Data", lists the copies made before it with their date, to restore or to save to a file, and the message names that page instead of a path into the app's own folder. The desktop has the list too and keeps the path.
 - Android: when the system ended the app in the background, an open form was gone with what was typed in it. The section, the page of the settings and the form are there again, checked against the entry as it is now. Passwords and keys are never kept.
 - Android: a new operation being typed, a scroll and an open list of filters come back after the system ends the app. What was kept of a section was looked for under a key that is another one in every process.

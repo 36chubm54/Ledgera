@@ -844,10 +844,11 @@ internal fun AutomaticBackupsSection(
     if (copies.isEmpty()) return
     SectionCard("Entries before replacement") {
         Caption("Copies that Ledgera made by itself before the data of a sync group replaced your entries")
-        copies.forEach { copy ->
+        val moments = DateValidation.formatMoments(copies.map { it.madeAt })
+        copies.zip(moments) { copy, moment ->
             AdaptiveRow(
                 Modifier.fillMaxWidth(),
-                leading = { Text(DateValidation.formatMoment(copy.madeAt)) },
+                leading = { Text(moment) },
                 trailing = {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action)) {
                         WhenEditable {

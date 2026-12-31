@@ -1085,7 +1085,26 @@ data class DashboardGoal(
     val currentAmount: Money,
     /** The assets counted in [currentAmount]. */
     val assetIds: List<Long> = emptyList(),
+    /** What was chosen for the goal; null counts all the money in its currency. */
+    val money: GoalMoney? = null,
 )
+
+/** The wallets and assets chosen for a goal. Both are empty when everything chosen was deleted. */
+data class GoalMoney(val walletIds: List<Long>, val assetIds: List<Long>)
+
+/** What a person writes about a goal. Nothing in [money] counts all the money in the goal's currency. */
+data class GoalRequest(
+    val title: String,
+    val targetAmount: String,
+    val currency: String,
+    val targetDate: String?,
+    val note: String = "",
+    val money: GoalMoney = GoalMoney(emptyList(), emptyList()),
+)
+
+/** [amount] is without the [missingRates]: currencies this device has no rate for. */
+data class GoalAmount(val amount: Money, val missingRates: List<String> = emptyList())
+
 /**
  * What the Operations screen reads from the engine, in one call. A null part could not
  * be read; the screen then keeps what it showed before.
@@ -1137,6 +1156,8 @@ data class DashboardSnapshot(
     val assetBreakdown: List<DashboardAssetBreakdown>,
     val assets: List<DashboardAsset>,
     val goals: List<DashboardGoal>,
+    /** Active wallets at the current rates, to choose the money of a goal from. */
+    val wallets: List<WalletOption> = emptyList(),
     /** Currencies in use without a rate on this device; the totals are without them. */
     val missingRates: List<String> = emptyList(),
 )

@@ -3,6 +3,7 @@ use crate::{StorageResult, sqlite_err, with_cached_read_connection};
 use crate::current_rates::{CurrentRates, CurrentTotal, MissingRates};
 use ledgera_engine_core::to_minor_units;
 use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::{BTreeSet, HashMap};
 
 /// The days an asset stopped counting; the capital of the months before them keeps it.
 ///
@@ -17,6 +18,25 @@ pub(crate) fn ensure_asset_history_schema(conn: &Connection) -> StorageResult<()
         }
     }
     Ok(())
+}
+
+/// Where the money of a goal lies: rows of `goal_sources`, one per wallet or asset.
+///
+/// A goal without rows counts all the money in its currency. A row with neither a wallet nor an
+/// asset stands beside the others and outlives them: it says that somebody chose. Without it a
+/// goal whose only wallet was deleted would count all the money again, and look reached.
+pub fn ensure_goal_sources_schema(conn: &Connection) -> StorageResult<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS goal_sources (
+             goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+             wallet_id INTEGER DEFAULT NULL REFERENCES wallets(id) ON DELETE CASCADE,
+             asset_id INTEGER DEFAULT NULL REFERENCES assets(id) ON DELETE CASCADE,
+             CHECK (wallet_id IS NULL OR asset_id IS NULL)
+         );
+         CREATE UNIQUE INDEX IF NOT EXISTS idx_goal_sources
+             ON goal_sources (goal_id, COALESCE(wallet_id, 0), COALESCE(asset_id, 0));",
+    )
+    .map_err(sqlite_err)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -60,6 +80,40 @@ pub struct GoalPayload {
     pub current_amount_minor: i64,
     /// The active assets counted in `current_amount_minor`.
     pub asset_ids: Vec<i64>,
+    /// `None`: all the money in the currency of the goal counts.
+    pub money: Option<GoalMoney>,
+}
+
+/// The wallets and assets chosen for a goal. Both lists are empty when all of them were deleted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GoalMoney {
+    pub wallet_ids: Vec<i64>,
+    pub asset_ids: Vec<i64>,
+}
+
+impl GoalMoney {
+    /// What a person marked; nothing marked means that nothing was chosen.
+    pub fn marked(wallet_ids: Vec<i64>, asset_ids: Vec<i64>) -> Option<Self> {
+        (!wallet_ids.is_empty() || !asset_ids.is_empty()).then_some(Self { wallet_ids, asset_ids })
+    }
+}
+
+/// What a person writes about a goal.
+#[derive(Debug, Clone, Copy)]
+pub struct GoalDraft<'a> {
+    pub title: &'a str,
+    pub target_amount: &'a str,
+    pub currency: &'a str,
+    pub target_date: Option<&'a str>,
+    pub note: &'a str,
+    pub money: Option<&'a GoalMoney>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoalAmount {
+    pub amount_minor: i64,
+    /// Currencies without a rate on this device; the amount is without them.
+    pub missing_rates: Vec<String>,
 }
 
 /// Base-currency totals are minor units at the current rates, each rounded once from the
@@ -80,6 +134,8 @@ pub struct DashboardPayload {
     pub asset_breakdown: Vec<AssetBreakdownPayload>,
     pub assets: Vec<AssetPayload>,
     pub goals: Vec<GoalPayload>,
+    /// The active wallets, to choose the money of a goal from.
+    pub wallets: Vec<crate::WalletCurrentBalanceRow>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -370,8 +426,10 @@ pub fn asset_delete(db_path: &str, asset_id: i64, day: &str) -> StorageResult<()
 /// never sees them without their asset.
 pub fn asset_erase(db_path: &str, asset_id: i64) -> StorageResult<()> {
     write_unit::write(db_path, |tx| {
-        tx.execute("DELETE FROM asset_snapshots WHERE asset_id = ?", [asset_id])
-            .map_err(sqlite_err)?;
+        for table in ["asset_snapshots", "goal_sources"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE asset_id = ?"), [asset_id])
+                .map_err(sqlite_err)?;
+        }
         if tx
             .execute("DELETE FROM assets WHERE id = ?", [asset_id])
             .map_err(sqlite_err)?
@@ -386,6 +444,7 @@ pub fn asset_erase(db_path: &str, asset_id: i64) -> StorageResult<()> {
 
 pub fn goal_rows(db_path: &str) -> StorageResult<Vec<GoalPayload>> {
     with_cached_read_connection(db_path, |conn| {
+        let mut money = goal_money_rows(conn)?;
         let mut stmt = conn.prepare(
             "SELECT id, title, target_amount_minor, currency, target_date, is_completed, created_at, note
              FROM goals ORDER BY is_completed ASC, target_date IS NULL ASC, target_date ASC, id ASC"
@@ -403,6 +462,7 @@ pub fn goal_rows(db_path: &str) -> StorageResult<Vec<GoalPayload>> {
                     note: row.get(7)?,
                     current_amount_minor: 0,
                     asset_ids: Vec::new(),
+                    money: money.remove(&row.get(0)?),
                 })
             })
             .map_err(sqlite_err)?;
@@ -410,6 +470,102 @@ pub fn goal_rows(db_path: &str) -> StorageResult<Vec<GoalPayload>> {
     })
 }
 
+fn goal_money_rows(conn: &Connection) -> StorageResult<HashMap<i64, GoalMoney>> {
+    // A ledger that is only read is not brought up to date.
+    if !crate::table_has_column(conn, "goal_sources", "goal_id")? {
+        return Ok(HashMap::new());
+    }
+    let mut stmt = conn
+        .prepare("SELECT goal_id, wallet_id, asset_id FROM goal_sources ORDER BY wallet_id, asset_id")
+        .map_err(sqlite_err)?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?)))
+        .map_err(sqlite_err)?;
+    let mut money: HashMap<i64, GoalMoney> = HashMap::new();
+    for row in rows {
+        let (goal, wallet, asset): (i64, Option<i64>, Option<i64>) = row.map_err(sqlite_err)?;
+        let chosen = money.entry(goal).or_default();
+        chosen.wallet_ids.extend(wallet);
+        chosen.asset_ids.extend(asset);
+    }
+    Ok(money)
+}
+
+/// Writes only what changed: every row written or removed is an edit of the goal for sync.
+fn write_goal_money(
+    tx: &rusqlite::Transaction<'_>,
+    goal_id: i64,
+    money: Option<&GoalMoney>,
+) -> StorageResult<()> {
+    type Source = (Option<i64>, Option<i64>);
+    let mut wanted: BTreeSet<Source> = BTreeSet::new();
+    if let Some(money) = money {
+        wanted.insert((None, None));
+        for (table, ids) in [("wallets", &money.wallet_ids), ("assets", &money.asset_ids)] {
+            for id in ids {
+                let known: bool = tx
+                    .query_row(
+                        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?)"),
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .map_err(sqlite_err)?;
+                if !known {
+                    return Err(if table == "wallets" {
+                        format!("Wallet not found: {id}")
+                    } else {
+                        format!("Asset not found: {id}")
+                    });
+                }
+                wanted.insert(if table == "wallets" { (Some(*id), None) } else { (None, Some(*id)) });
+            }
+        }
+    }
+    let stored: BTreeSet<Source> = tx
+        .prepare("SELECT wallet_id, asset_id FROM goal_sources WHERE goal_id = ?")
+        .map_err(sqlite_err)?
+        .query_map([goal_id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(sqlite_err)?
+        .collect::<Result<_, _>>()
+        .map_err(sqlite_err)?;
+    for (wallet, asset) in stored.difference(&wanted) {
+        tx.execute(
+            "DELETE FROM goal_sources WHERE goal_id = ? AND wallet_id IS ? AND asset_id IS ?",
+            params![goal_id, wallet, asset],
+        )
+        .map_err(sqlite_err)?;
+    }
+    for (wallet, asset) in wanted.difference(&stored) {
+        tx.execute(
+            "INSERT INTO goal_sources (goal_id, wallet_id, asset_id) VALUES (?, ?, ?)",
+            params![goal_id, wallet, asset],
+        )
+        .map_err(sqlite_err)?;
+    }
+    Ok(())
+}
+
+/// The target in minor units and the currency as they are stored.
+fn checked_goal(draft: &GoalDraft<'_>) -> StorageResult<(i64, String)> {
+    let target_minor = to_minor_units(draft.target_amount)?;
+    if draft.title.trim().is_empty() || target_minor <= 0 {
+        return Err("Goal title and positive target amount are required".to_owned());
+    }
+    let normalized = draft.currency.trim().to_uppercase();
+    if normalized.len() != 3 || !normalized.chars().all(|value| value.is_ascii_uppercase()) {
+        return Err("Invalid goal currency".to_owned());
+    }
+    Ok((target_minor, normalized))
+}
+
+fn goal_by_id(db_path: &str, id: i64) -> StorageResult<GoalPayload> {
+    goal_rows(db_path)?
+        .into_iter()
+        .find(|row| row.id == id)
+        .ok_or_else(|| format!("Goal not found: {id}"))
+}
+
+/// A goal that counts all the money in its currency.
 pub fn goal_create(
     db_path: &str,
     title: &str,
@@ -419,23 +575,104 @@ pub fn goal_create(
     note: &str,
     created_at: &str,
 ) -> StorageResult<GoalPayload> {
-    let target_minor = to_minor_units(target_amount)?;
-    if title.trim().is_empty() || target_minor <= 0 {
-        return Err("Goal title and positive target amount are required".to_owned());
-    }
-    let normalized = currency.trim().to_uppercase();
-    if normalized.len() != 3 || !normalized.chars().all(|value| value.is_ascii_uppercase()) {
-        return Err("Invalid goal currency".to_owned());
-    }
+    goal_add(
+        db_path,
+        &GoalDraft { title, target_amount, currency, target_date, note, money: None },
+        created_at,
+    )
+}
+
+pub fn goal_add(db_path: &str, draft: &GoalDraft<'_>, created_at: &str) -> StorageResult<GoalPayload> {
+    let (target_minor, currency) = checked_goal(draft)?;
     let id = write_unit::write(db_path, |tx| {
-        tx.execute("INSERT INTO goals (title, target_amount_minor, currency, target_date, created_at, note) VALUES (?, ?, ?, ?, ?, ?)", params![title.trim(), target_minor, normalized, target_date, created_at, note.trim()]).map_err(sqlite_err)?;
-        Ok(tx.last_insert_rowid())
+        tx.execute("INSERT INTO goals (title, target_amount_minor, currency, target_date, created_at, note) VALUES (?, ?, ?, ?, ?, ?)", params![draft.title.trim(), target_minor, currency, draft.target_date, created_at, draft.note.trim()]).map_err(sqlite_err)?;
+        let id = tx.last_insert_rowid();
+        write_goal_money(tx, id, draft.money)?;
+        Ok(id)
     })?
     .value;
-    let rows = goal_rows(db_path)?;
-    rows.into_iter()
-        .find(|row| row.id == id)
-        .ok_or_else(|| format!("Goal not found: {id}"))
+    goal_by_id(db_path, id)
+}
+
+pub fn goal_update(db_path: &str, goal_id: i64, draft: &GoalDraft<'_>) -> StorageResult<GoalPayload> {
+    let (target_minor, currency) = checked_goal(draft)?;
+    write_unit::write(db_path, |tx| {
+        if tx
+            .execute(
+                "UPDATE goals SET title = ?, target_amount_minor = ?, currency = ?, target_date = ?, note = ?
+                 WHERE id = ?",
+                params![draft.title.trim(), target_minor, currency, draft.target_date, draft.note.trim(), goal_id],
+            )
+            .map_err(sqlite_err)?
+            == 0
+        {
+            return Err(format!("Goal not found: {goal_id}"));
+        }
+        write_goal_money(tx, goal_id, draft.money)
+    })?;
+    goal_by_id(db_path, goal_id)
+}
+
+/// The money of a goal at today's rates.
+struct CountedMoney {
+    minor: i64,
+    asset_ids: Vec<i64>,
+    /// The part that needed a rate, for the currencies that have none.
+    converted: CurrentTotal,
+}
+
+fn count_goal_money(
+    rates: &CurrentRates,
+    wallets: &[crate::wallets::WalletCurrentBalance],
+    active_assets: &[&AssetPayload],
+    currency: &str,
+    money: Option<&GoalMoney>,
+) -> CountedMoney {
+    // Money in the goal's own currency needs no rate; the rest does.
+    let mut own = 0;
+    let mut other = CurrentTotal::default();
+    for wallet in wallets.iter().filter(|wallet| match money {
+        Some(money) => money.wallet_ids.contains(&wallet.id),
+        None => wallet.currency == currency,
+    }) {
+        if wallet.currency == currency {
+            own += wallet.own_minor;
+            other.add(&wallet.other);
+        } else {
+            other.add(&wallet.total);
+        }
+    }
+    let mut asset_ids = Vec::new();
+    for asset in active_assets.iter().filter(|asset| match money {
+        Some(money) => money.asset_ids.contains(&asset.id),
+        None => asset.currency == currency,
+    }) {
+        asset_ids.push(asset.id);
+        if asset.currency == currency {
+            own += asset.current_value_minor;
+        } else {
+            other.add(&rates.convert(asset.current_value_minor, &asset.currency));
+        }
+    }
+    let converted = rates.convert_back(&other, currency);
+    CountedMoney { minor: own + converted.minor(), asset_ids, converted }
+}
+
+/// What a goal in `currency` would count now, before it is saved.
+pub fn goal_amount(
+    db_path: &str,
+    currency: &str,
+    money: Option<&GoalMoney>,
+) -> StorageResult<GoalAmount> {
+    let currency = currency.trim().to_uppercase();
+    let rates = CurrentRates::load(db_path)?;
+    let wallets = crate::wallets::wallet_current_balances(db_path, &rates)?;
+    let assets = asset_rows(db_path, true)?;
+    let counted = count_goal_money(&rates, &wallets, &assets.iter().collect::<Vec<_>>(), &currency, money);
+    Ok(GoalAmount {
+        amount_minor: counted.minor,
+        missing_rates: counted.converted.missing_rates(),
+    })
 }
 
 pub fn goal_set_completed(db_path: &str, goal_id: i64, completed: bool) -> StorageResult<()> {
@@ -457,6 +694,8 @@ pub fn goal_set_completed(db_path: &str, goal_id: i64, completed: bool) -> Stora
 
 pub fn goal_delete(db_path: &str, goal_id: i64) -> StorageResult<()> {
     write_unit::write(db_path, |tx| {
+        tx.execute("DELETE FROM goal_sources WHERE goal_id = ?", [goal_id])
+            .map_err(sqlite_err)?;
         if tx
             .execute("DELETE FROM goals WHERE id = ?", [goal_id])
             .map_err(sqlite_err)?
@@ -632,22 +871,11 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
     let wallets = crate::wallets::wallet_current_balances(db_path, &rates)?;
     let mut goals = goal_rows(db_path)?;
     for goal in &mut goals {
-        let counted = active_assets
-            .iter()
-            .filter(|asset| asset.currency == goal.currency);
-        goal.asset_ids = counted.clone().map(|asset| asset.id).collect();
-        let asset_minor = counted.map(|asset| asset.current_value_minor).sum::<i64>();
-        goal.current_amount_minor = asset_minor;
-        // Money in the goal's own currency needs no rate; the wallet's records in other
-        // currencies do.
-        let mut other = CurrentTotal::default();
-        for wallet in wallets.iter().filter(|wallet| wallet.currency == goal.currency) {
-            goal.current_amount_minor += wallet.own_minor;
-            other.add(&wallet.other);
-        }
-        let other = rates.convert_back(&other, &goal.currency);
-        goal.current_amount_minor += other.minor();
-        missing.note(&other);
+        let counted =
+            count_goal_money(&rates, &wallets, &active_assets, &goal.currency, goal.money.as_ref());
+        goal.current_amount_minor = counted.minor;
+        goal.asset_ids = counted.asset_ids;
+        missing.note(&counted.converted);
     }
     // A goal with enough money is reached, also before anybody presses "Complete".
     let completed_goal_count = goals
@@ -670,6 +898,7 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
         asset_breakdown: breakdown,
         assets,
         goals,
+        wallets: crate::wallets::current_balance_rows(db_path, wallets)?,
     })
 }
 
@@ -680,6 +909,7 @@ mod tests {
         AssetSnapshotUpdatePayload, CurrencyRatePayload, DashboardPayload,
         StandaloneRecordCreatePayload,
         WalletCreatePayload, asset_add_snapshot, asset_add_snapshots_bulk, asset_create,
+        GoalAmount, GoalDraft, GoalMoney, goal_add, goal_amount, goal_update,
         asset_activate, asset_deactivate, asset_delete, asset_erase, asset_update, create_standalone_record, create_wallet, dashboard_payload, goal_create, goal_delete,
         goal_set_completed, initialize_database, set_system_wallet_details, upsert_currency_rate,
     };
@@ -904,6 +1134,96 @@ mod tests {
         assert!(snapshot.missing_rates.is_empty());
 
         let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn a_goal_counts_only_the_money_chosen_for_it() {
+        let db_path = temp_test_path("ledgera-goal-money", "db").to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        for (currency, rate) in [("USD", "500"), ("EUR", "600")] {
+            upsert_currency_rate(
+                &db_path,
+                &CurrencyRatePayload {
+                    base_currency: "KZT".to_owned(),
+                    currency: currency.to_owned(),
+                    rate: rate.to_owned(),
+                    effective_date: "2026-01-01".to_owned(),
+                    source: "test".to_owned(),
+                },
+            )
+            .unwrap();
+        }
+        let wallet = |name: &str, currency: &str, balance: &str| {
+            let payload = WalletCreatePayload {
+                name: name.to_owned(),
+                currency: currency.to_owned(),
+                initial_balance: balance.to_owned(),
+                allow_negative: false,
+            };
+            create_wallet(&db_path, &payload).unwrap().id
+        };
+        let flat = wallet("Flat", "KZT", "1000");
+        let dollars = wallet("Dollars", "USD", "10");
+        let empty = wallet("Empty", "KZT", "0");
+        let fund = asset_create(&db_path, "Fund", "bank", "EUR", "5", "2026-01-01", "").unwrap().id;
+        let draft = |money| GoalDraft {
+            title: "Flat", target_amount: "5000", currency: "KZT", target_date: None, note: "", money,
+        };
+        let goal = || dashboard_payload(&db_path).unwrap().goals.remove(0);
+        let id = goal_add(&db_path, &draft(None), "2026-01-01").unwrap().id;
+        assert_eq!((goal().current_amount_minor, goal().money), (100_000, None), "all the money in tenge");
+
+        let chosen = GoalMoney { wallet_ids: vec![flat, dollars], asset_ids: vec![fund] };
+        goal_update(&db_path, id, &draft(Some(&chosen))).unwrap();
+        assert_eq!(goal().money.as_ref(), Some(&chosen));
+        // 1000 KZT + 10 USD + 5 EUR.
+        assert_eq!((goal().current_amount_minor, goal().asset_ids), (900_000, vec![fund]));
+        assert_eq!(
+            goal_amount(&db_path, "kzt", Some(&chosen)).unwrap(),
+            GoalAmount { amount_minor: 900_000, missing_rates: vec![] }
+        );
+        assert_eq!(dashboard_payload(&db_path).unwrap().completed_goal_count, 1);
+
+        let missing = GoalMoney { wallet_ids: vec![99], asset_ids: vec![] };
+        assert_eq!(goal_update(&db_path, id, &draft(Some(&missing))).unwrap_err(), "Wallet not found: 99");
+
+        // What was chosen is gone: the goal does not fall back to all the money.
+        let leaving = GoalMoney { wallet_ids: vec![empty], asset_ids: vec![fund] };
+        goal_update(&db_path, id, &draft(Some(&leaving))).unwrap();
+        crate::delete_wallet(&db_path, empty).unwrap();
+        asset_erase(&db_path, fund).unwrap();
+        assert_eq!((goal().current_amount_minor, goal().money), (0, Some(GoalMoney::default())));
+
+        goal_update(&db_path, id, &draft(None)).unwrap();
+        assert_eq!((goal().current_amount_minor, goal().money), (100_000, None));
+        goal_update(&db_path, id, &draft(Some(&chosen_wallet(flat)))).unwrap();
+        goal_delete(&db_path, id).unwrap();
+        let left: i64 = crate::open_ledger(&db_path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM goal_sources", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    fn chosen_wallet(id: i64) -> GoalMoney {
+        GoalMoney { wallet_ids: vec![id], asset_ids: vec![] }
+    }
+
+    #[test]
+    fn the_money_of_a_goal_survives_a_backup() {
+        let db_path = temp_test_path("ledgera-goal-money-backup", "db").to_string_lossy().into_owned();
+        let backup = temp_test_path("ledgera-goal-money-backup", "json").to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        let money = chosen_wallet(1);
+        let draft = GoalDraft {
+            title: "Flat", target_amount: "5000", currency: "KZT", target_date: None, note: "", money: Some(&money),
+        };
+        goal_add(&db_path, &draft, "2026-01-01").unwrap();
+        crate::export_full_backup_json(&db_path, &backup).unwrap();
+        let other = temp_test_path("ledgera-goal-money-restored", "db").to_string_lossy().into_owned();
+        initialize_database(&other).unwrap();
+        crate::import_full_backup_json(&other, &backup).unwrap();
+        assert_eq!(crate::goal_rows(&other).unwrap()[0].money, Some(money));
     }
 
     #[test]

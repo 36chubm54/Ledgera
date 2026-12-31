@@ -538,6 +538,10 @@ pub fn delete_wallet(db_path: &str, wallet_id: i64) -> StorageResult<WalletDelet
 
         let history_count = wallet_history_count_in_tx(tx, wallet_id)?;
         let action = if history_count == 0 {
+            if crate::table_has_column(tx, "goal_sources", "wallet_id")? {
+                tx.execute("DELETE FROM goal_sources WHERE wallet_id = ?1", [wallet_id])
+                    .map_err(sqlite_err)?;
+            }
             tx.execute("DELETE FROM wallets WHERE id = ?1", [wallet_id])
                 .map_err(sqlite_err)?;
             reset_sqlite_sequence_to_max_id_in_tx(tx, "wallets")?;
@@ -679,8 +683,17 @@ pub(crate) fn initial_balance_base(
 
 /// Active wallets in the base currency at the current rates.
 pub fn wallet_current_balance_rows(db_path: &str) -> StorageResult<Vec<WalletCurrentBalanceRow>> {
+    current_balance_rows(
+        db_path,
+        wallet_current_balances(db_path, &CurrentRates::load(db_path)?)?,
+    )
+}
+
+pub(crate) fn current_balance_rows(
+    db_path: &str,
+    balances: Vec<WalletCurrentBalance>,
+) -> StorageResult<Vec<WalletCurrentBalanceRow>> {
     let base = base_currency_code(db_path)?;
-    let balances = wallet_current_balances(db_path, &CurrentRates::load(db_path)?)?;
     let conn = open_sqlite_connection(db_path)?;
     Ok(balances
         .into_iter()

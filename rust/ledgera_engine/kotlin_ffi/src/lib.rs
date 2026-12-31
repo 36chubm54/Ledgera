@@ -46,7 +46,7 @@ use ledgera_engine_storage::{
     export_mandatory_xlsx, export_records_csv, export_records_xlsx, filtered_record_list_rows, debt_payment_record_keys, debt_keys, record_links, template_name,
     template_payment_filters, template_keys,
     record_filter_categories, record_totals,
-    goal_create, goal_delete, goal_rows, goal_set_completed,
+    GoalDraft, GoalMoney, goal_add, goal_amount, goal_update, goal_delete, goal_rows, goal_set_completed,
     import_mandatory_csv, import_mandatory_xlsx, import_records_csv, import_records_xlsx,
     KeyedRow, current_row_key, initialize_database, latest_currency_refresh_status, ledger_revision, mandatory_add_to_records,
     mandatory_confirm_payments, mandatory_confirm_preview, mandatory_mark_reminded,
@@ -66,7 +66,7 @@ use ledgera_engine_storage::{
     transfer_get_row, update_standalone_record_with_tag_colors, update_transfer,
     update_wallet_profile, upsert_currency_provider_definition, upsert_currency_provider_setting,
     upsert_currency_rate, wallet_balance_row, wallet_color_palette,
-    wallet_current_balance_rows, wallet_current_balance_series, wallet_icon_catalog,
+    WalletCurrentBalanceRow, wallet_current_balance_rows, wallet_current_balance_series, wallet_icon_catalog,
     wallet_list_rows,
 };
 use std::fmt;
@@ -1248,6 +1248,34 @@ pub struct GoalDto {
     pub current_amount: MoneyDto,
     /// The assets counted in `current_amount`.
     pub asset_ids: Vec<i64>,
+    /// The wallets and assets chosen for the goal; `None` counts all the money in its currency.
+    pub money: Option<GoalMoneyDto>,
+}
+
+/// Both lists are empty when everything chosen was deleted.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct GoalMoneyDto {
+    pub wallet_ids: Vec<i64>,
+    pub asset_ids: Vec<i64>,
+}
+
+/// What a person writes about a goal. Nothing marked counts all the money in its currency.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct GoalRequestDto {
+    pub title: String,
+    pub target_amount: String,
+    pub currency: String,
+    pub target_date: Option<String>,
+    pub note: String,
+    pub wallet_ids: Vec<i64>,
+    pub asset_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct GoalAmountDto {
+    pub amount: MoneyDto,
+    /// Currencies without a rate here; the amount is without them.
+    pub missing_rates: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -1265,6 +1293,8 @@ pub struct DashboardDto {
     pub asset_breakdown: Vec<AssetBreakdownDto>,
     pub assets: Vec<AssetDto>,
     pub goals: Vec<GoalDto>,
+    /// The active wallets, to choose the money of a goal from.
+    pub wallets: Vec<WalletBalanceDto>,
 }
 
 /// Everything the Operations screen shows, read in one call. Optional parts are
@@ -1519,7 +1549,10 @@ impl LedgeraEngine {
 
     pub fn dashboard_snapshot(&self) -> Result<DashboardDto, LedgeraEngineError> {
         dashboard_payload(&self.db_path)
-            .map(dashboard_to_dto)
+            .and_then(|mut row| {
+                let wallets = current_balances_to_dto(&self.db_path, std::mem::take(&mut row.wallets))?;
+                Ok(dashboard_to_dto(row, wallets))
+            })
             .map_err(storage_error)
     }
 
@@ -1647,28 +1680,44 @@ impl LedgeraEngine {
 
     pub fn dashboard_create_goal(
         &self,
-        title: String,
-        target_amount: String,
-        currency: String,
-        target_date: Option<String>,
-        note: String,
+        request: GoalRequestDto,
     ) -> Result<GoalDto, LedgeraEngineError> {
         let created_at = current_local_date();
         let created_at = format!(
             "{:04}-{:02}-{:02}",
             created_at.0, created_at.1, created_at.2
         );
-        goal_create(
-            &self.db_path,
-            &title,
-            &target_amount,
-            &currency,
-            target_date.as_deref(),
-            &note,
-            &created_at,
-        )
-        .map(goal_to_dto)
-        .map_err(storage_error)
+        let money = GoalMoney::marked(request.wallet_ids.clone(), request.asset_ids.clone());
+        goal_add(&self.db_path, &goal_draft(&request, money.as_ref()), &created_at)
+            .map(goal_to_dto)
+            .map_err(storage_error)
+    }
+
+    pub fn dashboard_update_goal(
+        &self,
+        goal_id: i64,
+        request: GoalRequestDto,
+    ) -> Result<GoalDto, LedgeraEngineError> {
+        let money = GoalMoney::marked(request.wallet_ids.clone(), request.asset_ids.clone());
+        goal_update(&self.db_path, goal_id, &goal_draft(&request, money.as_ref()))
+            .map(goal_to_dto)
+            .map_err(storage_error)
+    }
+
+    /// What a goal in `currency` would count now with these wallets and assets marked.
+    pub fn dashboard_goal_amount(
+        &self,
+        currency: String,
+        wallet_ids: Vec<i64>,
+        asset_ids: Vec<i64>,
+    ) -> Result<GoalAmountDto, LedgeraEngineError> {
+        let currency = currency.trim().to_uppercase();
+        goal_amount(&self.db_path, &currency, GoalMoney::marked(wallet_ids, asset_ids).as_ref())
+            .map(|counted| GoalAmountDto {
+                amount: minor_money(counted.amount_minor, &currency),
+                missing_rates: counted.missing_rates,
+            })
+            .map_err(storage_error)
     }
 
     pub fn dashboard_set_goal_completed(
@@ -3178,26 +3227,8 @@ impl LedgeraEngine {
     }
 
     pub fn wallet_current_balances(&self) -> Result<Vec<WalletBalanceDto>, LedgeraEngineError> {
-        let styles = wallet_list_rows(&self.db_path)
-            .map_err(storage_error)?
-            .into_iter()
-            .map(|wallet| (wallet.id, (wallet.color, wallet.icon)))
-            .collect::<std::collections::HashMap<_, _>>();
         wallet_current_balance_rows(&self.db_path)
-            .map(|rows| {
-                rows.into_iter()
-                    .map(|row| WalletBalanceDto {
-                        missing_rates: row.missing_rates,
-                        own_balance: row
-                            .own_balance
-                            .map(|(currency, minor)| minor_money(minor, &currency)),
-                        ..wallet_balance_to_dto(
-                            (row.wallet_id, row.name, row.currency, row.balance, 0),
-                            &styles,
-                        )
-                    })
-                    .collect()
-            })
+            .and_then(|rows| current_balances_to_dto(&self.db_path, rows))
             .map_err(storage_error)
     }
 
@@ -4161,8 +4192,23 @@ fn asset_to_dto(row: AssetPayload) -> AssetDto {
     }
 }
 
+fn goal_draft<'a>(request: &'a GoalRequestDto, money: Option<&'a GoalMoney>) -> GoalDraft<'a> {
+    GoalDraft {
+        title: &request.title,
+        target_amount: &request.target_amount,
+        currency: &request.currency,
+        target_date: request.target_date.as_deref(),
+        note: &request.note,
+        money,
+    }
+}
+
 fn goal_to_dto(row: GoalPayload) -> GoalDto {
     GoalDto {
+        money: row.money.map(|money| GoalMoneyDto {
+            wallet_ids: money.wallet_ids,
+            asset_ids: money.asset_ids,
+        }),
         id: row.id,
         title: row.title,
         target_amount: minor_money(row.target_amount_minor, &row.currency),
@@ -4176,8 +4222,32 @@ fn goal_to_dto(row: GoalPayload) -> GoalDto {
     }
 }
 
-fn dashboard_to_dto(row: DashboardPayload) -> DashboardDto {
+fn current_balances_to_dto(
+    db_path: &str,
+    rows: Vec<WalletCurrentBalanceRow>,
+) -> Result<Vec<WalletBalanceDto>, String> {
+    let styles = wallet_list_rows(db_path)?
+        .into_iter()
+        .map(|wallet| (wallet.id, (wallet.color, wallet.icon)))
+        .collect::<std::collections::HashMap<_, _>>();
+    Ok(rows
+        .into_iter()
+        .map(|row| WalletBalanceDto {
+            missing_rates: row.missing_rates,
+            own_balance: row
+                .own_balance
+                .map(|(currency, minor)| minor_money(minor, &currency)),
+            ..wallet_balance_to_dto(
+                (row.wallet_id, row.name, row.currency, row.balance, 0),
+                &styles,
+            )
+        })
+        .collect())
+}
+
+fn dashboard_to_dto(row: DashboardPayload, wallets: Vec<WalletBalanceDto>) -> DashboardDto {
     DashboardDto {
+        wallets,
         missing_rates: row.missing_rates,
         net_worth: minor_money(row.net_worth_base, &row.base_currency),
         total_assets: minor_money(row.total_assets_base, &row.base_currency),

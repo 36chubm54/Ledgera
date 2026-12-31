@@ -22,7 +22,9 @@ use ledgera_engine_storage::sync_metadata::{
     assign_new_device_id, column_names, derived_columns, ensure_sync_metadata, is_sync_column,
     sync_metadata_enabled,
 };
-use ledgera_engine_storage::{advance_ledger_revision, ensure_mandatory_confirm_schema};
+use ledgera_engine_storage::{
+    advance_ledger_revision, ensure_goal_sources_schema, ensure_mandatory_confirm_schema,
+};
 
 use super::P2pResult;
 use super::crypto;
@@ -100,6 +102,20 @@ pub struct Change {
     /// its child rows, such as a record's tags). `None` when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Vec<String>>,
+}
+
+/// A table without rows says the same as one left out by an older build.
+fn same_children(one: Option<&Value>, other: Option<&Value>) -> bool {
+    let filled = |children: Option<&Value>| -> Vec<(String, Value)> {
+        children
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter(|(_, rows)| rows.as_array().is_some_and(|rows| !rows.is_empty()))
+            .map(|(table, rows)| (table.clone(), rows.clone()))
+            .collect()
+    };
+    filled(one) == filled(other)
 }
 
 fn check_version(change: &Change) -> P2pResult<()> {
@@ -555,6 +571,7 @@ impl SyncEngine {
         let mut decisions_are_new = false;
         if ensure || !sync_metadata_enabled(&conn)? {
             ensure_mandatory_confirm_schema(&conn)?;
+            ensure_goal_sources_schema(&conn)?;
             decisions_are_new = !column_names(&conn, schema::DECISIONS)?
                 .iter()
                 .any(|column| column == "uuid");
@@ -1488,6 +1505,7 @@ impl SyncEngine {
     }
 
     fn encode(&self, spec: &TableSpec, row: &Row) -> P2pResult<Value> {
+        let mut version = 1;
         let mut children = Map::new();
         for child in spec.children {
             let columns = &self.child_columns[child.table];
@@ -1521,10 +1539,13 @@ impl SyncEngine {
                 items.push(Value::Object(item));
             }
             items.sort_by_key(|item| item.to_string());
+            if !items.is_empty() {
+                version = version.max(child.since);
+            }
             children.insert(child.table.to_owned(), Value::Array(items));
         }
         Ok(json!({
-            "v": PAYLOAD_VERSION,
+            "v": version,
             "by": row.get("updated_by").cloned().unwrap_or(Value::Null),
             "fields": Value::Object(self.fields(spec, row)?),
             "children": Value::Object(children),
@@ -1856,6 +1877,20 @@ impl SyncEngine {
         Ok(id
             .map(Value::from)
             .ok_or_else(|| format!("waiting for {table} {uuid}")))
+    }
+
+    fn is_deleted(&self, uuid: &Value) -> P2pResult<bool> {
+        let Value::String(uuid) = uuid else {
+            return Ok(false);
+        };
+        let uuid = self.resolve_alias(uuid)?;
+        self.conn
+            .one(
+                "SELECT EXISTS (SELECT 1 FROM sync_entities WHERE uuid = ?1 AND deleted = 1)",
+                [&uuid],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)
     }
 
     fn apply_one(&self, change: &Change) -> P2pResult<Status> {
@@ -2223,7 +2258,7 @@ impl SyncEngine {
             let incoming = payload_children
                 .and_then(|map| map.get(child.table))
                 .and_then(Value::as_array);
-            for item in incoming.into_iter().flatten() {
+            'items: for item in incoming.into_iter().flatten() {
                 let Some(item) = item.as_object() else {
                     continue;
                 };
@@ -2234,12 +2269,17 @@ impl SyncEngine {
                         Ok(local) => {
                             item.insert((*column).to_owned(), local);
                         }
+                        Err(_) if child.falls_with_target && self.is_deleted(&reference)? => {
+                            continue 'items;
+                        }
                         Err(waiting) => return Ok(Err(waiting)),
                     }
                 }
                 items.push(Value::Object(item));
             }
-            children.insert(child.table.to_owned(), Value::Array(items));
+            if incoming.is_some() || child.since == 1 {
+                children.insert(child.table.to_owned(), Value::Array(items));
+            }
         }
         let known = &self.columns[spec.name];
         fields.retain(|column, _| known.contains(column));
@@ -2423,7 +2463,7 @@ impl SyncEngine {
         if !change.deleted {
             let incoming = change.payload.clone().unwrap_or(Value::Null);
             if lost.get("fields") == incoming.get("fields")
-                && lost.get("children") == incoming.get("children")
+                && same_children(lost.get("children"), incoming.get("children"))
             {
                 return Ok(());
             }
@@ -2500,7 +2540,42 @@ impl SyncEngine {
             }
         }
         self.touch_remote(spec.name, uuid, change, false)?;
+        if self.keeps_unsent_children(spec, uuid, &children)? {
+            // The author knows nothing of the rows that stayed: a version of
+            // their own carries them there once that build is updated.
+            self.restamp(spec, uuid)?;
+        }
         Ok(Status::Applied)
+    }
+
+    /// Child rows here that the payload was too old to speak of.
+    fn keeps_unsent_children(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        sent: &Map<String, Value>,
+    ) -> P2pResult<bool> {
+        for child in spec.children {
+            if sent.contains_key(child.table) {
+                continue;
+            }
+            let kept: bool = self
+                .conn
+                .one(
+                    &format!(
+                        "SELECT EXISTS (SELECT 1 FROM {} WHERE {} =
+                            (SELECT {} FROM {} WHERE uuid = ?1))",
+                        child.table, child.parent_column, child.parent_key, spec.name
+                    ),
+                    [uuid],
+                    |row| row.get(0),
+                )
+                .map_err(sql_err)?;
+            if kept {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn author(change: &Change) -> String {
@@ -2607,6 +2682,10 @@ impl SyncEngine {
             return Err(format!("{} {uuid} vanished while writing", spec.name).into());
         };
         for child in spec.children {
+            // Left out by a build that does not know the table.
+            if !children.contains_key(child.table) {
+                continue;
+            }
             let key = to_sql(parent.get(child.parent_key).unwrap_or(&Value::Null));
             self.conn
                 .run(
