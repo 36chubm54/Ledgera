@@ -602,7 +602,7 @@ Switch to {section}	Switch to {section}
 System	System
 Tag	Tag
 Tag breakdown	Tag breakdown
-Faded colors belong to other tags	Faded colors belong to other tags
+Other tags already have these	Other tags already have these
 Tag color	Tag color
 Tags	Tags
 Tags, comma-separated	Tags, comma-separated
@@ -1470,7 +1470,6 @@ Distribution percentage precision is invalid	The percentage has at most two deci
 Asset name is required	Enter the name of the asset
 Goal title and positive target amount are required	Enter the name of the goal and an amount greater than zero
 Tag name must not be empty	Enter the name of the tag
-Tag color {hidden} is already assigned to {name}	This color is already used by the tag "{name}"
 Note cannot be a transfer commission marker; commissions are created with the transfer	This description is reserved for transfer commissions: enter another one
 Transfer commission date, wallet, type, category, and marker note are controlled by the transfer	A commission is changed together with its transfer
 Transfer commission must be deleted with its transfer	A commission is deleted together with its transfer
@@ -1528,3 +1527,5 @@ Not selected	Not selected
 Not asked yet	Not asked yet
 No active assets	No active assets
 No assets yet. Add a deposit, a home or a car to count it in your net worth.	No assets yet. Add a deposit, a home or a car to count it in your net worth.
+Color {index} of {total}	Color {index} of {total}
+No color	No color

@@ -171,22 +171,13 @@ pub(crate) fn replace_record_tags_in_tx(
     tx.execute("DELETE FROM record_tags WHERE record_id = ?1", [record_id])
         .map_err(sqlite_err)?;
     // The chosen colors go first, or a new tag without one takes the first free color, which may be the
-    // color chosen for the next tag. Tags getting another color let go of theirs, so two can swap.
+    // color chosen for the next tag.
     let (chosen, others): (Vec<String>, Vec<String>) =
         normalize_tag_names(tags).into_iter().partition(|name| {
             tag_colors
                 .iter()
                 .any(|assignment| normalize_tag_name(&assignment.name) == *name)
         });
-    for tag_name in &chosen {
-        if let Some(color) = requested_tag_color(tag_colors, tag_name)? {
-            tx.execute(
-                "UPDATE tags SET color = '' WHERE lower(name) = lower(?1) AND color <> '' AND lower(color) <> ?2",
-                (tag_name.as_str(), color.as_str()),
-            )
-            .map_err(sqlite_err)?;
-        }
-    }
     for tag_name in chosen.iter().chain(&others) {
         let tag_id = ensure_tag_id_in_tx(tx, tag_name, tag_colors)?;
         tx.execute(
@@ -227,7 +218,6 @@ pub(crate) fn ensure_tag_id_in_tx(
         }
         let requested_color = requested_tag_color(tag_colors, &normalized)?;
         if let Some(color) = requested_color {
-            validate_tag_color_assignment(tx, &normalized, &color)?;
             tx.execute(
                 "UPDATE tags SET color = ?1 WHERE id = ?2",
                 (color.as_str(), tag_id),
@@ -251,7 +241,6 @@ pub(crate) fn ensure_tag_id_in_tx(
         Some(color) => color,
         None => first_free_tag_color_in_tx(tx)?,
     };
-    validate_tag_color_assignment(tx, &normalized, &color)?;
     tx.execute(
         "INSERT INTO tags (name, color, usage_count, last_used_at) VALUES (?1, ?2, 0, '')",
         (normalized.as_str(), color.as_str()),
@@ -297,7 +286,7 @@ pub(crate) fn ensure_existing_tag_color_in_tx(
 
 pub(crate) fn first_free_tag_color_in_tx(tx: &rusqlite::Transaction<'_>) -> StorageResult<String> {
     let mut statement = tx
-        .prepare("SELECT color FROM tags WHERE color IS NOT NULL AND color <> ''")
+        .prepare("SELECT lower(trim(color)) FROM tags WHERE color IS NOT NULL AND color <> ''")
         .map_err(sqlite_err)?;
     let used: HashSet<String> = statement
         .query_map([], |row| row.get::<_, String>(0))
@@ -311,33 +300,7 @@ pub(crate) fn first_free_tag_color_in_tx(tx: &rusqlite::Transaction<'_>) -> Stor
         .to_string())
 }
 
-pub(crate) fn validate_tag_color_assignment(
-    tx: &rusqlite::Transaction<'_>,
-    name: &str,
-    color: &str,
-) -> StorageResult<()> {
-    if !is_valid_tag_color(color) {
-        return Err(format!("Unsupported tag color: {color}"));
-    }
-    if color.is_empty() {
-        return Ok(());
-    }
-    let conflict = tx
-        .query_row(
-            "SELECT name FROM tags WHERE lower(color) = lower(?1) AND lower(name) <> lower(?2) LIMIT 1",
-            (color, name),
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(sqlite_err)?;
-    if let Some(conflict) = conflict {
-        return Err(format!(
-            "Tag color {color} is already assigned to {conflict}"
-        ));
-    }
-    Ok(())
-}
-
+/// Replaces colors that are not in the palette. Tags may share a color, so repeats stay (ADR 0016).
 pub(crate) fn normalize_tag_colors_in_tx(tx: &rusqlite::Transaction<'_>) -> StorageResult<()> {
     let mut statement = tx
         .prepare("SELECT id, color FROM tags ORDER BY id")
@@ -350,23 +313,12 @@ pub(crate) fn normalize_tag_colors_in_tx(tx: &rusqlite::Transaction<'_>) -> Stor
     let rows = rows.collect::<Result<Vec<_>, _>>().map_err(sqlite_err)?;
     drop(statement);
 
-    let mut used = HashSet::new();
     for (tag_id, stored_color) in rows {
         let normalized = stored_color.trim().to_lowercase();
-        let keep = is_valid_tag_color(&normalized)
-            && (normalized.is_empty() || used.insert(normalized.clone()));
-        let color = if keep {
+        let color = if is_valid_tag_color(&normalized) {
             normalized
         } else {
-            let next = TAG_PALETTE
-                .iter()
-                .find(|candidate| !used.contains(**candidate))
-                .unwrap_or(&NO_COLOR)
-                .to_string();
-            if !next.is_empty() {
-                used.insert(next.clone());
-            }
-            next
+            first_free_tag_color_in_tx(tx)?
         };
         if color != stored_color {
             tx.execute("UPDATE tags SET color = ?1 WHERE id = ?2", (color, tag_id))

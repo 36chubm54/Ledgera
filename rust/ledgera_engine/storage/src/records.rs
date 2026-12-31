@@ -1753,7 +1753,7 @@ mod tests {
     }
 
     #[test]
-    fn tag_palette_rejects_color_conflicts_and_invalid_values() {
+    fn tags_share_a_chosen_color_and_invalid_values_are_rejected() {
         let db_path = create_balance_test_db();
         let payload = StandaloneRecordCreatePayload {
             record_type: "expense".to_owned(),
@@ -1780,16 +1780,14 @@ mod tests {
             tags: vec!["beta".to_owned()],
             ..payload.clone()
         };
-        let conflict = create_standalone_record_with_tag_colors(
+        create_standalone_record_with_tag_colors(
             &db_path,
             &beta_payload,
-            &[TagColorAssignment {
-                name: "beta".to_owned(),
-                color: TAG_PALETTE[0].to_owned(),
-            }],
+            &[color_of("beta", TAG_PALETTE[0])],
         )
-        .unwrap_err();
-        assert!(conflict.contains("already assigned"));
+        .unwrap();
+        assert_eq!(tag_colors(&db_path)["alpha"], TAG_PALETTE[0]);
+        assert_eq!(tag_colors(&db_path)["beta"], TAG_PALETTE[0]);
         let invalid = create_standalone_record_with_tag_colors(
             &db_path,
             &payload,
@@ -1810,6 +1808,14 @@ mod tests {
         }
     }
 
+    fn tag_colors(db_path: &str) -> HashMap<String, String> {
+        tag_color_rows(db_path)
+            .unwrap()
+            .into_iter()
+            .map(|row| (row.name, row.color))
+            .collect()
+    }
+
     #[test]
     fn a_chosen_tag_color_is_not_given_to_another_new_tag_of_the_record() {
         let db_path = create_balance_test_db();
@@ -1825,13 +1831,7 @@ mod tests {
             note: "Tagged".to_owned(),
             tags: vec!["alpha".to_owned(), "beta".to_owned()],
         };
-        let colors = || {
-            tag_color_rows(&db_path)
-                .unwrap()
-                .into_iter()
-                .map(|row| (row.name, row.color))
-                .collect::<HashMap<_, _>>()
-        };
+        let colors = || tag_colors(&db_path);
         // The first free color is chosen for the second tag, the first one takes what is left.
         create_standalone_record_with_tag_colors(
             &db_path,
@@ -1854,6 +1854,89 @@ mod tests {
         .unwrap();
         assert_eq!(colors()["alpha"], TAG_PALETTE[0]);
         assert_eq!(colors()["beta"], TAG_PALETTE[1]);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn a_shared_tag_color_stays_until_a_person_changes_it() {
+        let db_path = create_balance_test_db();
+        let tagged = |tags: &[&str]| StandaloneRecordCreatePayload {
+            record_type: "expense".to_owned(),
+            date: "2026-02-01".to_owned(),
+            wallet_id: 1,
+            amount_original: "10".to_owned(),
+            currency: "KZT".to_owned(),
+            rate_at_operation: "1".to_owned(),
+            amount_base: "10".to_owned(),
+            category: "Food".to_owned(),
+            note: String::new(),
+            tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+        };
+        // Two new tags of one record get the same color.
+        let first = create_standalone_record_with_tag_colors(
+            &db_path,
+            &tagged(&["alpha", "beta"]),
+            &[
+                color_of("alpha", TAG_PALETTE[4]),
+                color_of("beta", TAG_PALETTE[4]),
+            ],
+        )
+        .unwrap();
+        // Another record, and the ledger opened again: a tag nobody colored takes the first free color.
+        create_standalone_record(&db_path, &tagged(&["gamma"])).unwrap();
+        normalize_tag_colors(&db_path).unwrap();
+        let colors = tag_colors(&db_path);
+        assert_eq!(colors["alpha"], TAG_PALETTE[4]);
+        assert_eq!(colors["beta"], TAG_PALETTE[4]);
+        assert_eq!(colors["gamma"], TAG_PALETTE[0]);
+
+        // Editing the record moves one tag to the color of a third one.
+        update_standalone_record_with_tag_colors(
+            &db_path,
+            first.id,
+            &StandaloneRecordUpdatePayload {
+                record_type: "expense".to_owned(),
+                date: "2026-02-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Food".to_owned(),
+                note: String::new(),
+                tags: vec!["alpha".to_owned(), "beta".to_owned()],
+            },
+            &[color_of("beta", TAG_PALETTE[0])],
+        )
+        .unwrap();
+        let colors = tag_colors(&db_path);
+        assert_eq!(colors["alpha"], TAG_PALETTE[4]);
+        assert_eq!(colors["beta"], TAG_PALETTE[0]);
+        assert_eq!(colors["gamma"], TAG_PALETTE[0]);
+
+        // An import replaces the records and leaves the colors of their tags.
+        let table = format!("{db_path}.csv");
+        export_records_csv(&db_path, &table).unwrap();
+        import_records_csv(&db_path, &table).unwrap();
+        assert_eq!(tag_colors(&db_path), colors);
+        fs::remove_file(&table).unwrap();
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn a_color_outside_the_palette_becomes_the_first_free_one() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO tags (name, color) VALUES ('alpha', '#123456'), ('beta', '{0}'), ('gamma', '{0}');",
+            TAG_PALETTE[0]
+        ))
+        .unwrap();
+        normalize_tag_colors(&db_path).unwrap();
+        let colors = tag_colors(&db_path);
+        assert_eq!(colors["alpha"], TAG_PALETTE[1]);
+        assert_eq!(colors["beta"], TAG_PALETTE[0]);
+        assert_eq!(colors["gamma"], TAG_PALETTE[0]);
         remove_test_db(&db_path);
     }
 }
