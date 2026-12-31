@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.LocalTextStyle
 import app.ledgera.ui.LedgerTextField
@@ -1767,6 +1768,7 @@ private fun WalletAppearanceControls(
                             color = if (paletteColor.equals(color, ignoreCase = true)) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
                             shape = CircleShape,
                         )
+                        .clip(CircleShape)
                         .clickable { onColorSelected(paletteColor) },
                 )
             }
@@ -1786,6 +1788,7 @@ private fun WalletAppearanceControls(
                             CircleShape,
                         )
                         .then(if (key == iconKey) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                        .clip(CircleShape)
                         .clickable { onIconSelected(key) },
                     contentAlignment = Alignment.Center,
                 ) {

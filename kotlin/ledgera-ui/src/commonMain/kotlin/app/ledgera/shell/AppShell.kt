@@ -1,5 +1,6 @@
 package app.ledgera.shell
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.CompositionLocalProvider
 import app.ledgera.localization.LText
@@ -880,7 +881,7 @@ private fun UpdateAvailableLabel(settingsScroll: SettingsPageScroll, onOpenSetti
     val scope = rememberCoroutineScope()
     LText(
         "Update available",
-        modifier = Modifier.clickable(role = Role.Button) {
+        modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).clickable(role = Role.Button) {
             onOpenSettings()
             scope.launch { settingsScroll[SettingsPage.General].scrollTo(0) }
         },

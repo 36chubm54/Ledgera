@@ -1509,6 +1509,7 @@ private fun OperationRow(
     Card(
         Modifier
             .fillMaxWidth()
+            .clip(CardDefaults.shape)
             .clickable(enabled = !selectiveDeleteMode || item.bulkSelectable, onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = flashedColor(containerColor, flash)),
     ) {

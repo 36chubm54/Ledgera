@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
@@ -431,6 +432,7 @@ internal fun SwitchLine(
 ) {
     Row(
         modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
             .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .heightIn(min = ToggleLineHeight),
         horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
@@ -446,6 +448,7 @@ internal fun SwitchLine(
 internal fun CheckRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
             .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
             .heightIn(min = ToggleLineHeight),
         verticalAlignment = Alignment.CenterVertically,

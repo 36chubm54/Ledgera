@@ -2,6 +2,7 @@
 
 package app.ledgera.profiles
 
+import androidx.compose.ui.draw.clip
 import app.ledgera.ui.LedgerTextField
 import app.ledgera.ui.DestructiveTextButton
 import androidx.compose.foundation.background
@@ -108,6 +109,7 @@ fun ProfileMenu(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean, onMan
     Box {
         Row(
             Modifier
+                .clip(MaterialTheme.shapes.small)
                 .clickable(role = Role.DropdownList) { expanded = true }
                 .semantics { contentDescription = hint },
             horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
@@ -460,6 +462,7 @@ private fun ColourPicker(selected: String, onSelect: (String) -> Unit) {
                         color = if (chosen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
                         shape = CircleShape,
                     )
+                    .clip(CircleShape)
                     .selectable(selected = chosen, role = Role.RadioButton) { onSelect(colour.id) }
                     .semantics { contentDescription = localization.text(colour.label) },
             )

@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import androidx.compose.ui.draw.clip
 import app.ledgera.ui.WalletChips
 import androidx.compose.material3.FilterChip
 import app.ledgera.ui.shortWhen
@@ -303,7 +304,7 @@ private fun MandatoryTemplateRow(
 ) {
     val localization = LocalAppLocalization.current
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clip(CardDefaults.shape).clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = flashedColor(
                 if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
