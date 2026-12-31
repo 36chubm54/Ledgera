@@ -518,6 +518,8 @@ impl P2pService {
             )?;
             shared.save_pin(&engine, &asking.other.device_id, &cert)?;
         }
+        let peer_lock = shared.peer_lock(&asking.other.device_id);
+        let _peer = lock(&peer_lock);
         let received = self.first_exchange(
             &asking.other.device_id,
             &asking.address,
