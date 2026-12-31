@@ -1,6 +1,8 @@
 package app.ledgera.mandatory
 
-import androidx.compose.ui.draw.clip
+import app.ledgera.theme.LocalPhoneLayout
+import app.ledgera.ui.followExpanding
+import app.ledgera.ui.ExpandingCard
 import androidx.compose.material3.FilterChip
 import app.ledgera.ui.shortWhen
 import app.ledgera.ui.LedgerTextField
@@ -38,7 +40,6 @@ import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.formProperties
 import app.ledgera.ui.openFormProperties
 import app.ledgera.ui.wideDialogWidth
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,8 +57,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
@@ -86,7 +85,6 @@ import app.ledgera.operations.ScrollToRow
 import app.ledgera.operations.interruptibleScroll
 import app.ledgera.operations.revealCentered
 import app.ledgera.operations.RowHighlight
-import app.ledgera.operations.flashedColor
 import app.ledgera.operations.rememberRowFlash
 import app.ledgera.ui.LinkText
 import app.ledgera.ui.LedgerDateField
@@ -134,7 +132,7 @@ fun MandatoryScreen(
     LaunchedEffect(pendingShortcut) {
         when (pendingShortcut) {
             ShortcutCommand.MandatoryCreate -> { shortcutController.consume(ShortcutCommand.MandatoryCreate); viewModel.openCreateDialog() }
-            ShortcutCommand.MandatoryEdit -> { shortcutController.consume(ShortcutCommand.MandatoryEdit); state.selectedTemplateId?.let(viewModel::selectTemplate) }
+            ShortcutCommand.MandatoryEdit -> { shortcutController.consume(ShortcutCommand.MandatoryEdit); state.selectedTemplateId?.let(viewModel::openEditDialog) }
             ShortcutCommand.MandatoryDelete -> { shortcutController.consume(ShortcutCommand.MandatoryDelete); viewModel.requestDeleteSelectedTemplate() }
             ShortcutCommand.MandatoryAddToRecords -> { shortcutController.consume(ShortcutCommand.MandatoryAddToRecords); viewModel.openAddToRecordsDialog() }
             else -> Unit
@@ -178,13 +176,20 @@ fun MandatoryScreen(
                 scroll = scroll,
                 templates = state.templates,
                 wallets = state.wallets,
-                selectedTemplateId = state.selectedTemplateId,
+                markedTemplateId = if (LocalPhoneLayout.current && !viewOnly) state.openTemplateId else state.selectedTemplateId,
                 loading = state.loading,
                 scrollToTemplateId = state.scrollToTemplateId,
                 onScrolled = viewModel::templateShown,
                 highlight = state.highlight,
                 onHighlightShown = viewModel::highlightShown,
-                onSelect = viewModel::selectTemplate,
+                openTemplateId = state.openTemplateId.takeUnless { viewOnly },
+                // Without its actions a template has only its form to open.
+                onSelect = if (viewOnly) viewModel::openEditDialog else viewModel::toggleTemplate,
+                actions = {
+                    OutlinedButton(onClick = { viewModel.openEditDialog() }) { LText("Edit") }
+                    OutlinedButton(onClick = viewModel::openAddToRecordsDialog) { LText("Add to records") }
+                    DestructiveOutlinedButton(onClick = viewModel::requestDeleteSelectedTemplate, label = "Delete")
+                },
                 onOpenRecords = onOpenRecords,
                 onCreate = viewModel::openCreateDialog,
                 modifier = Modifier.weight(1f),
@@ -204,8 +209,6 @@ fun MandatoryScreen(
                 submitting = state.inProgress,
                 onDraftChange = viewModel::updateDraft,
                 onSubmit = viewModel::saveTemplate,
-                onAddToRecords = if (draft.id != null) viewModel::openAddToRecordsDialog else null,
-                onDelete = if (draft.id != null) viewModel::requestDeleteSelectedTemplate else null,
                 onCancel = viewModel::closeEditDialog,
             )
         }
@@ -268,13 +271,16 @@ private fun MandatoryListCard(
     scroll: PlaceScroll,
     templates: List<MandatoryTemplateItem>,
     wallets: List<WalletOption>,
-    selectedTemplateId: Long?,
+    markedTemplateId: Long?,
     loading: Boolean,
     scrollToTemplateId: Long?,
     onScrolled: () -> Unit,
     highlight: RowHighlight<Long>?,
     onHighlightShown: (RowHighlight<Long>) -> Unit,
+    openTemplateId: Long?,
     onSelect: (Long) -> Unit,
+    /** The buttons under the open template. */
+    actions: @Composable () -> Unit,
     onOpenRecords: (OperationFilter) -> Unit,
     onCreate: () -> Unit,
     modifier: Modifier = Modifier,
@@ -286,6 +292,10 @@ private fun MandatoryListCard(
         if (index < 0) return@rememberRowFlash
         scroll.awaitRestored()
         interruptibleScroll { listState.revealCentered(index) }
+    }
+    LaunchedEffect(openTemplateId) {
+        if (openTemplateId == null || scrollToTemplateId != null) return@LaunchedEffect
+        interruptibleScroll { listState.followExpanding(templates.indexOfFirst { it.id == openTemplateId }) }
     }
     SectionCard("Mandatory payments", modifier.shortWhen(templates.isEmpty())) {
             if (loading && templates.isEmpty()) {
@@ -303,9 +313,11 @@ private fun MandatoryListCard(
                         MandatoryTemplateRow(
                             template = template,
                             wallet = wallets.firstOrNull { it.id == template.walletId },
-                            selected = selectedTemplateId == template.id,
+                            open = openTemplateId == template.id,
+                            marked = markedTemplateId == template.id,
                             flash = flash.of(template.id),
                             onClick = { onSelect(template.id) },
+                            actions = actions,
                             onOpenRecords = onOpenRecords,
                         )
                     }
@@ -318,20 +330,25 @@ private fun MandatoryListCard(
 private fun MandatoryTemplateRow(
     template: MandatoryTemplateItem,
     wallet: WalletOption?,
-    selected: Boolean,
+    open: Boolean,
+    marked: Boolean,
     flash: Float,
     onClick: () -> Unit,
+    actions: @Composable () -> Unit,
     onOpenRecords: (OperationFilter) -> Unit,
 ) {
     val localization = LocalAppLocalization.current
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(CardDefaults.shape).clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = flashedColor(
-                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                flash,
-            ),
-        ),
+    ExpandingCard(
+        open = open,
+        marked = marked,
+        flash = flash,
+        onClick = onClick,
+        details = {
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.md, vertical = LedgeraSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
+            ) { actions() }
+        },
     ) {
         AdaptiveRow(
             Modifier.fillMaxWidth().padding(LedgeraSpacing.md),
@@ -369,8 +386,6 @@ internal fun MandatoryTemplateDialog(
     submitting: Boolean,
     onDraftChange: (MandatoryTemplateDraft) -> Unit,
     onSubmit: () -> Unit,
-    onAddToRecords: (() -> Unit)?,
-    onDelete: (() -> Unit)?,
     onCancel: () -> Unit,
 ) {
     val mandatoryName = MandatoryCategory.systemDisplayName()
@@ -468,10 +483,6 @@ internal fun MandatoryTemplateDialog(
                 }
             }
         },
-        otherButtons = if (LocalViewOnly.current || (onAddToRecords == null && onDelete == null)) null else ({
-            onAddToRecords?.let { OutlinedButton(onClick = it, enabled = !submitting) { LText("Add to records") } }
-            onDelete?.let { DestructiveOutlinedButton(onClick = it, label = "Delete", enabled = !submitting) }
-        }),
         dismissButton = {
             TextButton(onClick = onCancel, enabled = !submitting) { LText("Cancel") }
         },

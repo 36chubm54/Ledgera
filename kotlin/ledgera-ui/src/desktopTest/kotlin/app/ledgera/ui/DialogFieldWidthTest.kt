@@ -52,7 +52,7 @@ class DialogFieldWidthTest {
     fun mandatoryTemplate() = fills {
         MandatoryTemplateDialog(
             MandatoryTemplateDraft(), wallets, "KZT", emptyList(), engineError = null, submitting = false,
-            onDraftChange = {}, onSubmit = {}, onAddToRecords = null, onDelete = null, onCancel = {},
+            onDraftChange = {}, onSubmit = {}, onCancel = {},
         )
     }
 

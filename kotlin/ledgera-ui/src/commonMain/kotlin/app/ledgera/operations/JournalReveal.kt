@@ -1,6 +1,5 @@
 package app.ledgera.operations
 
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
@@ -95,16 +94,6 @@ internal suspend fun LazyListState.revealCentered(index: Int) {
         scrollToItem(jumpIndex.coerceAtMost((info.totalItemsCount - 1).coerceAtLeast(0)))
     }
     animateScrollToItem(index, centerOffset)
-}
-
-/** Moves the list just enough to show the whole row at [index], or its start when it is taller than the list. */
-internal suspend fun LazyListState.revealWhole(index: Int) {
-    if (index < 0) return
-    val info = layoutInfo
-    val shown = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return animateScrollToItem(index)
-    val above = shown.offset - info.viewportStartOffset
-    val below = shown.offset + shown.size - (info.viewportEndOffset - info.afterContentPadding)
-    if (above < 0) animateScrollBy(above.toFloat()) else if (below > 0) animateScrollBy(minOf(below, above).toFloat())
 }
 
 /**

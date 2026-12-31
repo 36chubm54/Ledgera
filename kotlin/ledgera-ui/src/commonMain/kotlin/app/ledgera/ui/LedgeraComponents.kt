@@ -1,5 +1,7 @@
 package app.ledgera.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.semantics.semantics
@@ -125,7 +127,16 @@ fun PageScaffold(
             CompositionLocalProvider(LocalCreateButtonRoom provides createRoom, LocalCreateButtonScroll provides createScroll) { content() }
         }
         // In the gap under the bar, so nothing moves when it comes and goes.
-        if (phone && loading) {
+        // What is read at once needs no line: it only flashed when a debt was opened.
+        var slow by remember { mutableStateOf(false) }
+        LaunchedEffect(loading) {
+            slow = false
+            if (loading) {
+                delay(SLOW_LOADING_MILLIS)
+                slow = true
+            }
+        }
+        if (phone && loading && slow) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.page).height(2.dp))
         }
         if (createButton) {
@@ -133,6 +144,8 @@ fun PageScaffold(
         }
     }
 }
+
+private const val SLOW_LOADING_MILLIS = 250L
 
 private val ToolbarHeight = 40.dp
 

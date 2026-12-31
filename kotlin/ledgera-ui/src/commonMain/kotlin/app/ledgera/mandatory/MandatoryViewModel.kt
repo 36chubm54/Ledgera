@@ -43,6 +43,8 @@ data class MandatoryUiState(
     val loading: Boolean = false,
     val templates: List<MandatoryTemplateItem> = emptyList(),
     val selectedTemplateId: Long? = null,
+    /** The template that shows its actions under itself. */
+    val openTemplateId: Long? = null,
     /** The template a link has just opened, until the list has scrolled to it. */
     val scrollToTemplateId: Long? = null,
     /** The template just created, to bring into view and flash once. */
@@ -102,6 +104,8 @@ class MandatoryViewModel(
 
     /** Finds the template a link or Back leads to in the next load: ids may have changed since. */
     private var pendingTemplate: ((List<MandatoryTemplateItem>) -> MandatoryTemplateItem?)? = null
+    /** [pendingTemplate] comes from a link, which opens the template too. */
+    private var pendingOpens = false
 
     /** The template just created, until the reloaded list has it. */
     private val createdTemplate = CreatedRow<Long>()
@@ -173,6 +177,7 @@ class MandatoryViewModel(
                 follow.same(draft.templateId)?.let { draft.copy(templateId = it.id) }
             }
             val deleteTemplateId = current.deleteTemplateId?.let { follow.same(it)?.id }
+            val openTemplateId = if (link != null && pendingOpens) linked else current.openTemplateId?.let { follow.same(it)?.id }
             val gone = (current.editDraft != null && editDraft == null) ||
                 (current.addToRecordsDraft != null && addToRecordsDraft == null) ||
                 (current.deleteTemplateId != null && deleteTemplateId == null)
@@ -182,9 +187,10 @@ class MandatoryViewModel(
                 error = loads.errorAfter(current.error),
                 templates = templates,
                 // A template that is gone by now is not replaced by another one.
-                selectedTemplateId = if (link != null) linked else current.selectedTemplateId?.takeIf { id ->
+                selectedTemplateId = if (link != null) linked else openTemplateId ?: current.selectedTemplateId?.takeIf { id ->
                     templates.any { it.id == id }
                 } ?: templates.firstOrNull()?.id,
+                openTemplateId = openTemplateId?.takeIf { link == null || it == linked },
                 scrollToTemplateId = if (link != null) linked else current.scrollToTemplateId,
                 highlight = highlight ?: current.highlight,
                 wallets = wallets,
@@ -201,9 +207,10 @@ class MandatoryViewModel(
         }
     }
 
-    /** Marks the template a link leads to and brings it into view; the form stays closed. */
+    /** Opens the actions of the template a link leads to and brings it into view; the form stays closed. */
     fun reveal(key: String) {
         pendingTemplate = { templates -> templates.firstOrNull { it.key == key } }
+        pendingOpens = true
         refresh()
     }
 
@@ -219,10 +226,12 @@ class MandatoryViewModel(
             row.findIn(templates, engine, KeyedRow.MandatoryTemplate, { it.key }, { it.looks() })
         }
         if (loads.settled) {
-            val found = find(mutableState.value.templates)?.id
-            mutableState.value = mutableState.value.copy(selectedTemplateId = found, scrollToTemplateId = found)
+            val current = mutableState.value
+            val found = find(current.templates)?.id
+            mutableState.value = current.copy(selectedTemplateId = found, scrollToTemplateId = found, openTemplateId = current.openTemplateId?.takeIf { it == found })
         } else {
             pendingTemplate = find
+            pendingOpens = false
         }
     }
 
@@ -237,7 +246,20 @@ class MandatoryViewModel(
     fun highlightShown(highlight: RowHighlight<Long>) =
         mutableState.update { if (it.highlight == highlight) it.copy(highlight = null) else it }
 
-    fun selectTemplate(templateId: Long) {
+    /** Marks the template and shows its actions, or hides them again. */
+    fun toggleTemplate(templateId: Long) {
+        pendingTemplate = null
+        mutableState.update {
+            it.copy(
+                selectedTemplateId = templateId,
+                openTemplateId = templateId.takeUnless { id -> id == it.openTemplateId },
+                error = null,
+                notice = null,
+            )
+        }
+    }
+
+    fun openEditDialog(templateId: Long? = mutableState.value.selectedTemplateId) {
         pendingTemplate = null
         val template = mutableState.value.templates.firstOrNull { it.id == templateId }
         if (template == null) {
@@ -528,6 +550,7 @@ class MandatoryViewModel(
                     deleteTemplateId = null,
                     editDraft = null,
                     selectedTemplateId = null,
+                    openTemplateId = null,
                     inProgress = false,
                 )
                 refresh("Mandatory template deleted")

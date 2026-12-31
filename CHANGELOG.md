@@ -138,6 +138,8 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Payments: a click on a template opens "Edit", "Add to records" and "Delete" under it, and another one hides them. The form of a template keeps only "Cancel" and "Save".
+- Android: a template in Payments and a debt in Debts open and close smoothly, and the list follows the one that opens. The payments of a debt come together with it, not a moment later. The loading line no longer flashes for what is read at once.
 - Dashboard: "Asset structure" looks the same with any number of categories: a ring beside the capital chart in a wide window, a bar of shares under the chart on a phone and in a narrow window. It was a bar for one category and a ring from the second on. The share of each category stands beside its name.
 - The "Mandatory" tab is called "Payments" on every platform, as it already was on Android; the list on it is headed "Mandatory payments". The data and the word in the reports stay.
 - First-launch wizard and the new-profile form choose the currency of the country the device is in, and the wizard its regional format: by the SIM card or the network on Android, by the country set in Windows or the format of money in Linux, then by the time zone. No permission and no location are asked for. It used to follow the language of the system, so "Russian (Russia)" gave roubles in Kazakhstan. KZT stays where the country is not known. Installations in use keep their regional format.
