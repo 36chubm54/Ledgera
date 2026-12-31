@@ -13,6 +13,13 @@ class TagValidationTest {
     }
 
     @Test
+    fun aFourthTagIsRefusedAndNotDropped() {
+        assertEquals("An operation can have at most 3 tags", TagValidation.validateTagText("food, home, work, trip"))
+        // Neither a repeat nor the comma after the last tag is a fourth one.
+        assertEquals(null, TagValidation.validateTagText("food, home, work, #Food, "))
+    }
+
+    @Test
     fun parseTagTextMatchesBackendNormalization() {
         assertEquals(
             listOf("food", "дом", "work"),

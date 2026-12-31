@@ -379,6 +379,7 @@ Initial balance	Initial balance
 Initial {amount} {currency}	Initial {amount} {currency}
 Interface language	Interface language
 Invalid mandatory period	Invalid mandatory period
+An operation can have at most {count} tags	An operation can have at most {count} tags
 Invalid tag: tags must not contain numbers only ({tag})	Invalid tag: tags must not contain numbers only ({tag})
 Invalid values block saving. Empty values are ignored.	Invalid values block saving. Empty values are ignored.
 Keyboard shortcut recovered: {message}	Keyboard shortcut recovered: {message}
