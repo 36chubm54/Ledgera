@@ -73,10 +73,32 @@ internal class SyncTasks(
     }
 }
 
+/** A person can open the folder of the ledger. On Android nobody can: a path into it leads nowhere. */
+internal expect val LedgerFolderInReach: Boolean
+
 /** After joining a group by code; [backup] is where the replaced entries went. */
-internal fun joinedNotice(peerName: String, backup: String?): String =
-    if (backup != null) {
-        "Joined the group of $peerName. Your previous entries were saved to $backup"
-    } else {
-        "Joined the group of $peerName"
-    }
+internal fun joinedNotice(peerName: String, backup: String?, folderInReach: Boolean = LedgerFolderInReach): String = when {
+    backup == null -> "Joined the group of $peerName"
+    folderInReach -> "Joined the group of $peerName. Your previous entries were saved to $backup"
+    else -> "Joined the group of $peerName. Your previous entries are kept: Settings, Data"
+}
+
+/** [joinedNotice] of a ledger that has not all arrived yet. */
+internal fun unfinishedNotice(peerName: String, backup: String?, folderInReach: Boolean = LedgerFolderInReach): String = when {
+    backup == null ->
+        "Joined the group of $peerName. The ledger is still on its way: keep both devices on, it arrives by itself"
+    folderInReach ->
+        "Joined the group of $peerName. Your previous entries were saved to $backup. The ledger is still on its way: keep both devices on, it arrives by itself"
+    else ->
+        "Joined the group of $peerName. Your previous entries are kept: Settings, Data. The ledger is still on its way: keep both devices on, it arrives by itself"
+}
+
+/** After the recovery key brought the group back. */
+internal fun recoveredNotice(backup: String?, folderInReach: Boolean = LedgerFolderInReach): String = when {
+    backup == null ->
+        "Restored with the recovery key. The ledger arrives when another device of the account goes online"
+    folderInReach ->
+        "Restored with the recovery key. Your previous entries were saved to $backup. The ledger arrives when another device of the account goes online"
+    else ->
+        "Restored with the recovery key. Your previous entries are kept: Settings, Data. The ledger arrives when another device of the account goes online"
+}

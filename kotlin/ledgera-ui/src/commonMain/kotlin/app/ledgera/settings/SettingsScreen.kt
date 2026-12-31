@@ -1,5 +1,11 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.Caption
+import app.ledgera.ui.SectionCard
+import app.ledgera.model.AutomaticBackup
+import app.ledgera.ui.rememberEditedEntry
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.LocalTextStyle
@@ -182,16 +188,19 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val localization = LocalAppLocalization.current
-    var showCreateWalletDialog by remember { mutableStateOf(false) }
-    var showCurrencyRateDialog by remember { mutableStateOf(false) }
+    var showCreateWalletDialog by rememberSaveable { mutableStateOf(false) }
+    var showCurrencyRateDialog by rememberSaveable { mutableStateOf(false) }
     var showCurrencyRateHistory by remember { mutableStateOf(false) }
-    var editingCurrencyRate by remember { mutableStateOf<CurrencyRate?>(null) }
+    val editedRate = rememberEditedEntry(CurrencyRate::id)
+    var editingCurrencyRate by editedRate
     var walletPendingDelete by remember { mutableStateOf<WalletSettingsItem?>(null) }
-    var walletPendingEdit by remember { mutableStateOf<WalletSettingsItem?>(null) }
+    val editedWallet = rememberEditedEntry(WalletSettingsItem::id)
+    var walletPendingEdit by editedWallet
     var showAuditReport by remember { mutableStateOf(false) }
     var showBackupExport by remember { mutableStateOf(false) }
-    var showProviderDialog by remember { mutableStateOf(false) }
-    var editingProvider by remember { mutableStateOf<CurrencyProviderDefinition?>(null) }
+    var showProviderDialog by rememberSaveable { mutableStateOf(false) }
+    val editedProvider = rememberEditedEntry(CurrencyProviderDefinition::providerId)
+    var editingProvider by editedProvider
     var showExchangeRateCredentialDialog by remember { mutableStateOf(false) }
     var credentialProvider by remember { mutableStateOf<CurrencyProviderDefinition?>(null) }
     val shortcutController = app.ledgera.shortcuts.LocalShortcutController.current
@@ -207,6 +216,16 @@ fun SettingsScreen(
     LaunchedEffect(Unit) {
         // The data is LedgerRefresh's business; a message from the last visit is not shown again.
         viewModel.clearFeedback()
+    }
+    // After Android ended the app a form is there again before what it is about has been read.
+    val settingsRead = state.wallets.isNotEmpty() || !state.loading
+    LaunchedEffect(settingsRead) {
+        if (!settingsRead) return@LaunchedEffect
+        val rateGone = !editedRate.findIn(state.currencyRates)
+        val providerGone = !editedProvider.findIn(state.currencyProviderDefinitions)
+        if (rateGone) showCurrencyRateDialog = false
+        if (providerGone) showProviderDialog = false
+        if (!editedWallet.findIn(state.wallets) || rateGone || providerGone) viewModel.reportEntryGone()
     }
     LaunchedEffect(showCreateWalletDialog, state.notice) {
         if (showCreateWalletDialog && state.notice?.startsWith("Wallet created") == true) {
@@ -410,6 +429,15 @@ fun SettingsScreen(
                     onRestore = { fileActions.openBackupPath { viewModel.previewBackup(it) } },
                     onExport = { viewModel.clearFeedback(); showBackupExport = true },
                 )
+                LaunchedEffect(Unit) { viewModel.readAutomaticBackups() }
+                AutomaticBackupsSection(
+                    copies = state.automaticBackups,
+                    loading = state.loading,
+                    onRestore = { viewModel.previewBackup(it.path) },
+                    onSave = { copy ->
+                        fileActions.saveBackupPath(copy.protected) { target -> viewModel.saveAutomaticBackup(copy, target) }
+                    },
+                )
                 AuditSection(
                     running = state.auditRunning,
                     summary = state.auditSummary,
@@ -424,7 +452,7 @@ fun SettingsScreen(
         }
     }
 
-    if (showCreateWalletDialog) {
+    if (showCreateWalletDialog && settingsRead) {
         CreateWalletDialog(
             baseCurrency = state.baseCurrency,
             supportedCurrencies = state.supportedCurrencies,
@@ -460,7 +488,7 @@ fun SettingsScreen(
             onCancel = { walletPendingEdit = null },
         )
     }
-    if (showCurrencyRateDialog) {
+    if (showCurrencyRateDialog && settingsRead && !editedRate.waiting) {
         CurrencyRateDialog(
             baseCurrency = state.baseCurrency,
             existingRate = editingCurrencyRate,
@@ -486,7 +514,7 @@ fun SettingsScreen(
             onClose = { showCurrencyRateHistory = false },
         )
     }
-    if (showProviderDialog) {
+    if (showProviderDialog && settingsRead && !editedProvider.waiting) {
         CustomProviderDialog(
             baseCurrency = state.baseCurrency,
             existingProvider = editingProvider,
@@ -805,6 +833,34 @@ private fun BackupSection(loading: Boolean, onRestore: () -> Unit, onExport: () 
     }
 }
 
+/** Not there without a copy: most people never replace their entries. */
+@Composable
+internal fun AutomaticBackupsSection(
+    copies: List<AutomaticBackup>,
+    loading: Boolean,
+    onRestore: (AutomaticBackup) -> Unit,
+    onSave: (AutomaticBackup) -> Unit,
+) {
+    if (copies.isEmpty()) return
+    SectionCard("Entries before replacement") {
+        Caption("Copies that Ledgera made by itself before the data of a sync group replaced your entries")
+        copies.forEach { copy ->
+            AdaptiveRow(
+                Modifier.fillMaxWidth(),
+                leading = { Text(DateValidation.formatMoment(copy.madeAt)) },
+                trailing = {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action)) {
+                        WhenEditable {
+                            TextButton(onClick = { onRestore(copy) }, enabled = !loading) { LText("Restore") }
+                        }
+                        TextButton(onClick = { onSave(copy) }, enabled = !loading) { LText("Save to a file") }
+                    }
+                },
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CurrencySection(
@@ -1083,22 +1139,22 @@ private fun CustomProviderDialog(
     onCancel: () -> Unit,
 ) {
     val initialFocus = rememberInitialFocusRequester()
-    var slug by remember(existingProvider) { mutableStateOf(existingProvider?.providerId?.removePrefix("custom:") ?: "") }
-    var displayName by remember(existingProvider) { mutableStateOf(existingProvider?.displayName ?: "") }
-    var endpoint by remember(existingProvider) { mutableStateOf(existingProvider?.endpoint ?: "") }
-    var responseFormat by remember(existingProvider) { mutableStateOf(existingProvider?.responseFormat ?: "json") }
-    var currencyPath by remember(existingProvider) { mutableStateOf(existingProvider?.currencyPath ?: "$.rates") }
-    var ratePath by remember(existingProvider) { mutableStateOf(existingProvider?.ratePath ?: "$.rates") }
-    var effectiveDatePath by remember(existingProvider) { mutableStateOf(existingProvider?.effectiveDatePath ?: "") }
-    var aliasesJson by remember(existingProvider) { mutableStateOf(existingProvider?.aliasesJson ?: "{}") }
-    var responseBase by remember(existingProvider) { mutableStateOf(existingProvider?.responseBaseCurrency ?: "USD") }
-    var semantics by remember(existingProvider) { mutableStateOf(existingProvider?.rateSemantics ?: "quote_per_base") }
-    var authMode by remember(existingProvider) { mutableStateOf(existingProvider?.authMode ?: "none") }
-    var credentialRef by remember(existingProvider) { mutableStateOf(existingProvider?.credentialRef ?: "") }
-    var requestBody by remember(existingProvider) { mutableStateOf(existingProvider?.requestBody ?: "") }
-    var timeoutSeconds by remember(existingProvider) { mutableStateOf((existingProvider?.timeoutSeconds ?: 10).toString()) }
-    var retryCount by remember(existingProvider) { mutableStateOf((existingProvider?.retryCount ?: 0).toString()) }
-    var redirectLimit by remember(existingProvider) { mutableStateOf((existingProvider?.redirectLimit ?: 3).toString()) }
+    var slug by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.providerId?.removePrefix("custom:") ?: "") }
+    var displayName by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.displayName ?: "") }
+    var endpoint by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.endpoint ?: "") }
+    var responseFormat by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.responseFormat ?: "json") }
+    var currencyPath by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.currencyPath ?: "$.rates") }
+    var ratePath by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.ratePath ?: "$.rates") }
+    var effectiveDatePath by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.effectiveDatePath ?: "") }
+    var aliasesJson by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.aliasesJson ?: "{}") }
+    var responseBase by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.responseBaseCurrency ?: "USD") }
+    var semantics by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.rateSemantics ?: "quote_per_base") }
+    var authMode by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.authMode ?: "none") }
+    var credentialRef by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.credentialRef ?: "") }
+    var requestBody by rememberSaveable(existingProvider) { mutableStateOf(existingProvider?.requestBody ?: "") }
+    var timeoutSeconds by rememberSaveable(existingProvider) { mutableStateOf((existingProvider?.timeoutSeconds ?: 10).toString()) }
+    var retryCount by rememberSaveable(existingProvider) { mutableStateOf((existingProvider?.retryCount ?: 0).toString()) }
+    var redirectLimit by rememberSaveable(existingProvider) { mutableStateOf((existingProvider?.redirectLimit ?: 3).toString()) }
     var advancedMode by remember(existingProvider?.providerId) { mutableStateOf(false) }
     var showAdvancedDialog by remember(existingProvider?.providerId) { mutableStateOf(false) }
     val effectiveSlug = if (existingProvider == null && !advancedMode) slugifyProviderName(displayName) else slug
@@ -1339,10 +1395,10 @@ internal fun CurrencyRateDialog(
     onSave: (String, String, String, String, String) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var currency by remember(existingRate?.id) { mutableStateOf(existingRate?.currency.orEmpty()) }
-    var rate by remember(existingRate?.id) { mutableStateOf(existingRate?.rate.orEmpty()) }
-    var date by remember(existingRate?.id) { mutableStateOf(existingRate?.effectiveDate.orEmpty()) }
-    var source by remember(existingRate?.id) { mutableStateOf(existingRate?.source?.takeUnless { it == MANUAL_RATE_SOURCE }.orEmpty()) }
+    var currency by rememberSaveable(existingRate?.id) { mutableStateOf(existingRate?.currency.orEmpty()) }
+    var rate by rememberSaveable(existingRate?.id) { mutableStateOf(existingRate?.rate.orEmpty()) }
+    var date by rememberSaveable(existingRate?.id) { mutableStateOf(existingRate?.effectiveDate.orEmpty()) }
+    var source by rememberSaveable(existingRate?.id) { mutableStateOf(existingRate?.source?.takeUnless { it == MANUAL_RATE_SOURCE }.orEmpty()) }
     val currencyError = if (currency.isBlank()) "Currency is required"
     else CurrencyValidation.validateSupportedCurrency(currency)?.takeIf { currency != baseCurrency }
     val dateError = if (date.isBlank()) "Date is required" else DateValidation.validateGuiNotFuture(date)
@@ -1642,14 +1698,14 @@ private fun CreateWalletDialog(
     colorPalette: List<String>,
     iconCatalog: List<String>,
 ) {
-    var name by remember { mutableStateOf("") }
-    var initialBalance by remember { mutableStateOf("0") }
-    var allowNegative by remember { mutableStateOf(false) }
-    var currency by remember(baseCurrency, supportedCurrencies) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var initialBalance by rememberSaveable { mutableStateOf("0") }
+    var allowNegative by rememberSaveable { mutableStateOf(false) }
+    var currency by rememberSaveable(baseCurrency, supportedCurrencies) {
         mutableStateOf(baseCurrency.ifBlank { supportedCurrencies.firstOrNull() ?: "KZT" })
     }
-    var color by remember { mutableStateOf(colorPalette.firstOrNull() ?: "#2acbb9") }
-    var iconKey by remember { mutableStateOf(iconCatalog.firstOrNull() ?: "wallet") }
+    var color by rememberSaveable { mutableStateOf(colorPalette.firstOrNull() ?: "#2acbb9") }
+    var iconKey by rememberSaveable { mutableStateOf(iconCatalog.firstOrNull() ?: "wallet") }
     val validationError = SettingsValidation.validateWalletFields(
         name = name,
         currency = currency,
@@ -1736,6 +1792,11 @@ private fun AllowNegativeRow(checked: Boolean, onChange: (Boolean) -> Unit) {
 
 private data class WalletProfileDraft(val name: String, val color: String, val iconKey: String, val allowNegative: Boolean)
 
+private val WalletProfileDraftSaver = listSaver<WalletProfileDraft, Any>(
+    save = { listOf(it.name, it.color, it.iconKey, it.allowNegative) },
+    restore = { WalletProfileDraft(it[0] as String, it[1] as String, it[2] as String, it[3] as Boolean) },
+)
+
 private val walletProfileFields = arrayOf(
     FormField<WalletProfileDraft>({ it.name }, { into, from -> into.copy(name = from.name) }),
     FormField({ it.color }, { into, from -> into.copy(color = from.color) }),
@@ -1757,6 +1818,7 @@ internal fun WalletProfileDialog(
     val form = rememberOpenForm(
         wallet.id,
         WalletProfileDraft(wallet.name, wallet.color, wallet.iconKey, wallet.allowNegative),
+        WalletProfileDraftSaver,
         *walletProfileFields,
     )
     val (name, color, iconKey, allowNegative) = form.draft

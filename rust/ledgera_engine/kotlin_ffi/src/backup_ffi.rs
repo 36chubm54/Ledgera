@@ -3,7 +3,8 @@
 use std::fmt;
 
 use ledgera_engine_storage::{
-    BackupError, export_full_backup_json, export_protected_backup, import_backup, preview_backup,
+    BackupError, automatic_backups, export_full_backup_json, export_protected_backup,
+    import_backup, preview_backup, save_automatic_backup,
 };
 
 use crate::{FullBackupResultDto, LedgeraEngine, full_backup_result_to_dto};
@@ -41,12 +42,38 @@ impl From<BackupError> for BackupFailure {
     }
 }
 
+/// A copy of the entries that the data of a sync group replaced.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AutomaticBackupDto {
+    pub path: String,
+    /// Unix time (s).
+    pub made_at: i64,
+    pub protected: bool,
+}
+
 fn failed(detail: String) -> BackupFailure {
     BackupFailure::Failed { detail }
 }
 
 #[uniffi::export]
 impl LedgeraEngine {
+    /// The copies the app made by itself next to this ledger, the newest first.
+    pub fn automatic_backups(&self) -> Result<Vec<AutomaticBackupDto>, BackupFailure> {
+        let copies = automatic_backups(&self.db_path).map_err(failed)?;
+        Ok(copies
+            .into_iter()
+            .map(|copy| AutomaticBackupDto {
+                path: copy.path,
+                made_at: copy.made_at,
+                protected: copy.protected,
+            })
+            .collect())
+    }
+
+    pub fn save_automatic_backup(&self, path: String, target: String) -> Result<(), BackupFailure> {
+        save_automatic_backup(&self.db_path, &path, &target).map_err(failed)
+    }
+
     /// Any backup, whatever its name. `secret` is the password or the recovery
     /// key, once `Locked` told that it is needed.
     pub fn preview_backup(

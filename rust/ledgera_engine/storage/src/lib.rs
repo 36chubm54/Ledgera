@@ -74,9 +74,10 @@ pub use backup::{
     FullBackupResult, export_full_backup_json, import_full_backup_json, preview_full_backup_json,
 };
 pub use protected_backup::{
-    AUTOMATIC_PREFIX, BackupError, automatic_backup_folder, export_automatic_backup, export_protected_backup, import_backup,
+    AUTOMATIC_PREFIX, AutomaticBackup, BackupError, automatic_backup_folder, automatic_backups,
+    export_automatic_backup, export_protected_backup, import_backup,
     import_backup_of, preview_backup,
-    protect_automatic_backups,
+    protect_automatic_backups, save_automatic_backup,
 };
 #[cfg(test)]
 use calamine::open_workbook_auto;

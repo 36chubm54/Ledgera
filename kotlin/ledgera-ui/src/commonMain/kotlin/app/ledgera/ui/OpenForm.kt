@@ -5,7 +5,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
 /** Shown when the entry of an open form or window is gone: the window closes. */
@@ -38,6 +40,12 @@ class OpenForm<D : Any>(private vararg val fields: FormField<D>) {
     fun open(entry: D?) {
         this.entry = entry
         disputedFields = emptySet()
+    }
+
+    /** The form was opened on [entry] before the app was ended; what it shows now that the entry is [now]. */
+    fun reopen(entry: D, typed: D, now: D): D {
+        open(entry)
+        return follow(typed, now)
     }
 
     /** What the form shows once its entry is [now]; [now] also brings all that no field holds, its id. */
@@ -78,8 +86,8 @@ class OpenForm<D : Any>(private vararg val fields: FormField<D>) {
 
 /** An [OpenForm] together with its draft, for a dialog that keeps its fields itself. */
 @Stable
-class OpenFormState<D : Any> internal constructor(opened: D, private val form: OpenForm<D>) {
-    private var shown by mutableStateOf(opened)
+class OpenFormState<D : Any> internal constructor(opened: D, private val form: OpenForm<D>, typed: D = opened) {
+    private var shown by mutableStateOf(typed)
     var draft: D
         get() = shown
         set(value) {
@@ -92,7 +100,12 @@ class OpenFormState<D : Any> internal constructor(opened: D, private val form: O
     var changedElsewhere by mutableStateOf(false)
         private set
 
-    init { form.open(opened) }
+    init {
+        form.open(opened)
+        update()
+    }
+
+    internal val opened: D get() = checkNotNull(form.entry)
 
     internal fun follow(now: D) {
         draft = form.follow(shown, now)
@@ -108,10 +121,18 @@ class OpenFormState<D : Any> internal constructor(opened: D, private val form: O
     }
 }
 
-/** The form of the entry [key], filled from it as it is [now]. */
+/** The form of the entry [key], filled from it as it is [now]. [saver] keeps it while Android has the app out of memory. */
 @Composable
-internal fun <D : Any> rememberOpenForm(key: Any?, now: D, vararg fields: FormField<D>): OpenFormState<D> {
-    val form = remember(key) { OpenFormState(now, OpenForm(*fields)) }
+internal fun <D : Any> rememberOpenForm(key: Any?, now: D, saver: Saver<D, Any>, vararg fields: FormField<D>): OpenFormState<D> {
+    val form = rememberSaveable(
+        key,
+        saver = listSaver<OpenFormState<D>, Any>(
+            save = { form -> listOf(form.opened, form.draft).map { with(saver) { checkNotNull(save(it)) } } },
+            restore = { (opened, typed) ->
+                OpenFormState(checkNotNull(saver.restore(opened)), OpenForm(*fields), checkNotNull(saver.restore(typed)))
+            },
+        ),
+    ) { OpenFormState(now, OpenForm(*fields)) }
     LaunchedEffect(form, now) { form.follow(now) }
     return form
 }

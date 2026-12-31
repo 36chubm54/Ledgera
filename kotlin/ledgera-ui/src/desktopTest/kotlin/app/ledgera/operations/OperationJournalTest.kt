@@ -56,6 +56,8 @@ class OperationJournalTest {
         assertEquals(2L, items[0].targetWallet?.id)
         assertEquals(true, items[1].bulkSelectable)
         assertEquals(false, items[3].bulkSelectable)
+        assertEquals("", items[3].note, "the mark is for the engine")
+        assertEquals("[transfer:8] and more", shownNote("[transfer:8] and more"))
     }
 
     @Test

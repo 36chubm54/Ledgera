@@ -5,6 +5,7 @@ import app.ledgera.ui.ENTRY_GONE_NOTICE
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.bridge.currentVersion
 import app.ledgera.lock.BackupSecretException
+import app.ledgera.model.AutomaticBackup
 import app.ledgera.model.AuditFinding
 import app.ledgera.model.AuditSummary
 import app.ledgera.model.CreateWalletRequest
@@ -61,6 +62,8 @@ data class SettingsUiState(
     val currencyProviderUpdating: Boolean = false,
     val auditRunning: Boolean = false,
     val auditFindings: List<AuditFinding> = emptyList(),
+    /** Of entries that the data of a sync group replaced, the newest first. */
+    val automaticBackups: List<AutomaticBackup> = emptyList(),
     val auditSummary: AuditSummary? = null,
     val error: String? = null,
     val notice: String? = null,
@@ -374,6 +377,24 @@ class SettingsViewModel(
                         loading = false,
                         notice = "Backup exported: ${result.recordRows} operations, ${result.assetRows} assets, ${result.goalRows} goals, ${result.distributionRows} Distribution entries",
                     )
+                }.onFailure(::showError)
+        }
+    }
+
+    /** The page with the copies is open: one may have been made since it was last. */
+    fun readAutomaticBackups() {
+        launchSafely {
+            val copies = runCatching { engine.automaticBackups() }.getOrDefault(emptyList())
+            mutableState.value = mutableState.value.copy(automaticBackups = copies)
+        }
+    }
+
+    fun saveAutomaticBackup(copy: AutomaticBackup, target: SaveTarget) {
+        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
+        launchSafely {
+            runCatching { target.write { path -> engine.saveAutomaticBackup(copy.path, path) } }
+                .onSuccess {
+                    mutableState.value = mutableState.value.copy(loading = false, notice = "The copy was saved to ${target.shownAs}")
                 }.onFailure(::showError)
         }
     }

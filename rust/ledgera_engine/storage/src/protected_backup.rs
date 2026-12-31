@@ -152,6 +152,63 @@ pub fn automatic_backup_folder(db_path: &str) -> PathBuf {
         .join("backups")
 }
 
+/// A copy of the entries that the data of a sync group replaced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutomaticBackup {
+    pub path: String,
+    /// Unix time (s) it was made at.
+    pub made_at: i64,
+    /// It opens with the key of its ledger, or with the recovery key of that time.
+    pub protected: bool,
+}
+
+/// The copies next to the ledger, the newest first.
+pub fn automatic_backups(db_path: &str) -> StorageResult<Vec<AutomaticBackup>> {
+    let entries = match fs::read_dir(automatic_backup_folder(db_path)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => {
+            entries.map_err(|error| format!("reading the backups failed: {}", error.kind()))?
+        }
+    };
+    let mut copies = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let (made_at, extension) = name.strip_prefix(AUTOMATIC_PREFIX)?.split_once('.')?;
+            if !matches!(extension, "json" | "ledgera") {
+                return None;
+            }
+            Some(AutomaticBackup {
+                path: entry.path().to_str()?.to_owned(),
+                made_at: made_at.parse().ok()?,
+                protected: extension == "ledgera",
+            })
+        })
+        .collect::<Vec<_>>();
+    copies.sort_by_key(|copy| std::cmp::Reverse(copy.made_at));
+    Ok(copies)
+}
+
+/// Puts the copy at `path`, one of [`automatic_backups`], into the file `target` as it is.
+pub fn save_automatic_backup(db_path: &str, path: &str, target: &str) -> StorageResult<()> {
+    if !automatic_backups(db_path)?
+        .iter()
+        .any(|copy| copy.path == path)
+    {
+        return Err("This copy is no longer there".to_owned());
+    }
+    let content = Zeroizing::new(read_file(path)?);
+    let partial = export_temp_path(target)?;
+    let written = fs::File::create(&partial)
+        .and_then(|mut file| file.write_all(&content).and_then(|()| file.sync_all()))
+        .map_err(|error| crate::refusal::unsaved_file(&error))
+        .and_then(|()| replace_export_file(&partial, Path::new(target)));
+    if written.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    written
+}
+
 fn protect_file(db_path: &str, plain: &Path) -> StorageResult<()> {
     let text = |path: &Path| {
         path.to_str()
@@ -321,6 +378,44 @@ mod tests {
             export_automatic_backup(&ledger, &stem)
                 .unwrap()
                 .ends_with("auto.json")
+        );
+    }
+
+    #[test]
+    fn the_copies_made_before_replacing_are_listed_and_saved() {
+        let folder = Folder::new("listed");
+        let ledger = folder.ledger("ledgera.db", "Savings");
+        assert_eq!(automatic_backups(&ledger), Ok(Vec::new()));
+
+        let backups = automatic_backup_folder(&ledger);
+        fs::create_dir_all(&backups).unwrap();
+        let made = |name: &str| backups.join(name).to_str().unwrap().to_owned();
+        let older = export_automatic_backup(&ledger, &made("ledgera-before-sync-100")).unwrap();
+        fs::write(made("ledgera-before-sync-200.ledgera"), "sealed").unwrap();
+        for other in [
+            "ledgera-before-sync-x.json",
+            "ledgera-before-sync-300.tmp",
+            "mine.json",
+        ] {
+            fs::write(made(other), "").unwrap();
+        }
+        let listed = automatic_backups(&ledger).unwrap();
+        assert_eq!(
+            listed
+                .iter()
+                .map(|copy| (copy.made_at, copy.protected))
+                .collect::<Vec<_>>(),
+            [(200, true), (100, false)]
+        );
+        assert_eq!(listed[1].path, older);
+
+        let target = folder.path("saved.json");
+        save_automatic_backup(&ledger, &older, &target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), fs::read(&older).unwrap());
+        assert!(preview_backup(&ledger, &target, None).is_ok());
+        assert!(save_automatic_backup(&ledger, &made("mine.json"), &target).is_err());
+        assert!(
+            save_automatic_backup(&ledger, &older, &folder.path("missing/saved.json")).is_err()
         );
     }
 

@@ -103,7 +103,7 @@ private fun standaloneJournalItem(
         metaDate = record.date,
         metaType = record.type,
         metaWallet = walletLabel(record.walletId, walletsById),
-        note = record.note,
+        note = shownNote(record.note),
         tags = record.tags,
         tagColors = tagColors,
         selectableRecordId = record.id,
@@ -161,8 +161,12 @@ private fun transferJournalItem(
 
 private val TRANSFER_COMMISSION_MARKER = Regex("""^\[transfer:\d+\]$""")
 
-private fun isTransferCommissionMarker(note: String): Boolean =
+/** The note of a transfer's commission names its transfer: the engine and Tkinter find it by that. */
+internal fun isTransferCommissionMarker(note: String): Boolean =
     TRANSFER_COMMISSION_MARKER.matches(note.trim())
+
+/** [note] as a person sees it; files keep it as it is. */
+internal fun shownNote(note: String): String = if (isTransferCommissionMarker(note)) "" else note
 
 private fun walletLabel(walletId: Long, walletsById: Map<Long, WalletOption>): String =
     walletsById[walletId]?.name?.takeIf(String::isNotBlank)

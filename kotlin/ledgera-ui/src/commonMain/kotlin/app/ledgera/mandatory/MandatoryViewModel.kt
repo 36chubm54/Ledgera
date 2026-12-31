@@ -1,5 +1,9 @@
 package app.ledgera.mandatory
 
+import kotlinx.coroutines.flow.first
+import app.ledgera.shell.keptRow
+import app.ledgera.shell.KeptForm
+import app.ledgera.shell.KeepsForms
 import app.ledgera.localization.inputText
 import app.ledgera.ui.SaveTarget
 import app.ledgera.bridge.KeyedRow
@@ -87,11 +91,21 @@ private val templateFields = arrayOf(
     FormField({ it.date }, { into, from -> into.copy(date = from.date) }),
 )
 
+private fun MandatoryTemplateDraft.kept(): List<Any?> =
+    listOf(id, walletId, amountOriginal, currency, rateAtOperation, amountBase, category, note, period, date)
+
+private fun keptTemplateDraft(kept: Any?): MandatoryTemplateDraft = (kept as List<*>).let {
+    MandatoryTemplateDraft(
+        it[0] as Long?, it[1] as Long, it[2] as String, it[3] as String, it[4] as String, it[5] as String, it[6] as String,
+        it[7] as String, it[8] as String, it[9] as String,
+    )
+}
+
 class MandatoryViewModel(
     private val engine: MandatoryEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val importFileSnapshotProvider: ImportFileSnapshotProvider = NoMandatoryImportFileSnapshotProvider,
-) : LedgerScreen, PlaceRows {
+) : LedgerScreen, PlaceRows, KeepsForms {
     private val mutableState = MutableStateFlow(MandatoryUiState(loading = true))
     val state: StateFlow<MandatoryUiState> = mutableState.asStateFlow()
     private val loads = LatestLoad(scope, engine::currentVersion)
@@ -465,6 +479,41 @@ class MandatoryViewModel(
             error = null,
             notice = null,
         )
+    }
+
+    override fun keptForms(): List<KeptForm> {
+        val current = mutableState.value
+        return listOfNotNull(
+            current.editDraft?.let { draft ->
+                listOf("edit", current.templates.firstOrNull { it.id == draft.id }?.key, editForm.entry?.kept(), draft.kept())
+            },
+            current.addToRecordsDraft?.let { draft ->
+                val template = current.templates.firstOrNull { it.id == draft.templateId }
+                listOf("add", template?.key, template?.toDraft()?.kept(), draft.walletId, draft.date)
+            },
+        )
+    }
+
+    override suspend fun awaitEntries(): Boolean = state.first { !it.loading }.error == null
+
+    override fun reopen(form: KeptForm) {
+        if (form[2] == null) {
+            openCreateDialog()
+            updateDraft(keptTemplateDraft(form[3]))
+            return
+        }
+        val entry = keptTemplateDraft(form[2])
+        val template = mutableState.value.templates
+            .keptRow(form[1] as String?, entry, { it.id == entry.id }, { it.key }) { it.toDraft() }
+        if (template == null) {
+            mutableState.value = mutableState.value.copy(notice = ENTRY_GONE_NOTICE)
+            return
+        }
+        mutableState.value = if (form[0] == "edit") {
+            mutableState.value.withForm(editForm.reopen(entry, keptTemplateDraft(form[3]), template.toDraft()))
+        } else {
+            mutableState.value.copy(addToRecordsDraft = MandatoryAddToRecordsDraft(template.id, form[3] as Long, form[4] as String))
+        }.copy(selectedTemplateId = template.id, openTemplateId = template.id)
     }
 
     fun closeAddToRecordsDialog() {

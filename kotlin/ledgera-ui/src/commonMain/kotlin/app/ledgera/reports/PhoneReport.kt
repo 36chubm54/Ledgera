@@ -1,5 +1,6 @@
 package app.ledgera.reports
 
+import app.ledgera.operations.shownNote
 import app.ledgera.localization.systemDisplayName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,7 +50,7 @@ internal fun PhoneReport(result: ReportResult, tagColors: Map<String, String>) {
                 reportSignedAmount(amount),
                 reportAmountColor(amount),
                 "${DateValidation.formatForDisplay(row.date)} · ${text.text(row.typeLabel)}",
-                row.note,
+                shownNote(row.note),
             ) {
                 if (row.tagsText.isNotBlank()) ReportTagChips(row.tagsText, tagColors)
             }

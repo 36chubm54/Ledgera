@@ -1,5 +1,9 @@
 package app.ledgera.operations
 
+import kotlinx.coroutines.flow.first
+import app.ledgera.shell.keptRow
+import app.ledgera.shell.KeptForm
+import app.ledgera.shell.KeepsForms
 import app.ledgera.localization.inputText
 import app.ledgera.ui.SaveTarget
 import app.ledgera.bridge.KeyedRow
@@ -168,6 +172,26 @@ private val transferFields = arrayOf(
     FormField({ it.note }, { into, from -> into.copy(note = from.note) }),
 )
 
+private fun OperationDraft.kept(): List<Any?> = listOf(
+    id, type, date, walletId, amountOriginal, currency, rateAtOperation, amountBase, category, note, tagsText, HashMap(tagColors),
+)
+
+@Suppress("UNCHECKED_CAST")
+private fun keptOperationDraft(kept: Any?): OperationDraft = (kept as List<Any?>).let {
+    OperationDraft(
+        it[0] as Long?, it[1] as String, it[2] as String, it[3] as Long, it[4] as String, it[5] as String, it[6] as String,
+        it[7] as String, it[8] as String, it[9] as String, it[10] as String, it[11] as Map<String, String>,
+    )
+}
+
+private fun TransferDraft.kept(): List<Any?> = listOf(id, fromWalletId, toWalletId, date, amount, currency, note)
+
+private fun keptTransferDraft(kept: Any?): TransferDraft = (kept as List<*>).let {
+    TransferDraft(
+        it[0] as Long, it[1] as Long, it[2] as Long, it[3] as String, it[4] as String, it[5] as String, it[6] as String,
+    )
+}
+
 internal fun recordJournalKey(recordId: Long): String = "record:$recordId"
 
 private fun OperationRecord.journalKey(): String = transferId?.let(::transferJournalKey) ?: recordJournalKey(id)
@@ -195,7 +219,7 @@ class OperationsViewModel(
     private val importFileSnapshotProvider: ImportFileSnapshotProvider = NoImportFileSnapshotProvider,
     /** Where a load builds the journal rows; tests pass [EmptyCoroutineContext] to stay synchronous. */
     private val journalContext: CoroutineContext = Dispatchers.Default,
-) : LedgerScreen {
+) : LedgerScreen, KeepsForms {
     private val mutableState = MutableStateFlow(OperationsUiState(loading = true))
     private val quoteLoads = LatestLoad(scope)
     private val refreshLoads = LatestLoad(scope, engine::currentVersion)
@@ -1073,6 +1097,47 @@ class OperationsViewModel(
         }
     }
 
+    override fun keptForms(): List<KeptForm> {
+        val current = mutableState.value
+        return listOfNotNull(
+            current.editDraft?.let { draft ->
+                listOf("edit", current.records.firstOrNull { it.id == draft.id }?.key, editForm.entry?.kept(), draft.kept())
+            },
+            current.transferDraft?.let { draft ->
+                listOf("transfer", current.records.firstOrNull { it.transferId == draft.id }?.key, transferForm.entry?.kept(), draft.kept())
+            },
+        )
+    }
+
+    override suspend fun awaitEntries(): Boolean = state.first { !it.loading }.error == null
+
+    override fun reopen(form: KeptForm) {
+        val key = form[1] as String?
+        val current = mutableState.value
+        if (form[0] == "edit") {
+            val entry = keptOperationDraft(form[2])
+            val colors = current.tagColors
+            val record = current.records.keptRow(key, entry, { it.id == entry.id }, { it.key }) { it.toDraft(colors) }
+            if (record == null) return reportGone()
+            mutableState.value = current.withForms(editForm.reopen(entry, keptOperationDraft(form[3]), record.toDraft(colors)), null)
+                .copy(selectedRecordId = record.id)
+        } else {
+            val entry = keptTransferDraft(form[2])
+            val local = key == null || key.startsWith(LOCAL_KEY_PREFIX)
+            val id = current.records.firstOrNull { if (local) it.transferId == entry.id else it.key == key }?.transferId
+                ?: return reportGone()
+            launchSafely {
+                val now = runCatching { engine.getTransfer(id) }.getOrNull()?.toDraft()
+                if (now == null || (local && now != entry)) return@launchSafely reportGone()
+                mutableState.value = mutableState.value.withForms(null, transferForm.reopen(entry, keptTransferDraft(form[3]), now))
+            }
+        }
+    }
+
+    private fun reportGone() {
+        mutableState.value = mutableState.value.copy(notice = CHANGED_ELSEWHERE_GONE_NOTICE)
+    }
+
     fun updateSelected() {
         if (mutableState.value.editDraft?.id == null) {
             mutableState.value = mutableState.value.copy(error = "Select a record first", notice = null)
@@ -1489,9 +1554,6 @@ private fun String.toStorageDate(): String =
 
 private fun String.toDisplayDate(): String =
     DateValidation.formatYmdToDmy(this).ifBlank { trim() }
-
-private fun isTransferCommissionMarker(note: String): Boolean =
-    Regex("""^\[transfer:\d+\]$""").matches(note.trim())
 
 private enum class OperationsFileFormat {
     Csv,

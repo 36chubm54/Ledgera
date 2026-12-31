@@ -87,6 +87,26 @@ class RustLedgerLockTest {
     }
 
     @Test
+    fun theCopiesNextToTheLedgerAreListedAndSaved() = runBlocking {
+        val folder = Files.createTempDirectory("ledgera-copies")
+        val engine = RustEngineAdapter(folder.resolve("ledgera.db").toString())
+        try {
+            assertEquals(emptyList(), engine.automaticBackups())
+            Files.createDirectory(folder.resolve("backups"))
+            val made = folder.resolve("backups/ledgera-before-sync-1767200000.json").toString()
+            engine.exportFullBackup(made)
+            val copy = engine.automaticBackups().single()
+            assertEquals(1767200000L to false, copy.madeAt to copy.protected)
+            val target = folder.resolve("saved.json").toString()
+            engine.saveAutomaticBackup(copy.path, target)
+            assertEquals(engine.previewFullBackup(made).checksum, engine.previewFullBackup(target).checksum)
+        } finally {
+            engine.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun aBackupThatFailsSaysWhyInTheWordsOfTheEngine() = runBlocking {
         val folder = Files.createTempDirectory("ledgera-damaged")
         val engine = RustEngineAdapter(folder.resolve("ledgera.db").toString())

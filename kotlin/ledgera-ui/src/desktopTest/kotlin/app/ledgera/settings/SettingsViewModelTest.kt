@@ -1,5 +1,7 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.SaveTarget
+import app.ledgera.model.AutomaticBackup
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.model.money
 import app.ledgera.lock.BackupSecretException
@@ -75,6 +77,20 @@ class SettingsViewModelTest {
 
         viewModel.exportBackup("copy.ledgera", "password")
         assertEquals("copy.ledgera" to "password", engine.exported)
+    }
+
+    @Test
+    fun aCopyMadeBeforeReplacementIsSavedToAFile() {
+        val copy = AutomaticBackup("/inside/ledgera-before-sync-1.json", madeAt = 1, protected = false)
+        val engine = FakeSettingsEngine().apply { copies = listOf(copy) }
+        val viewModel = SettingsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.readAutomaticBackups()
+        assertEquals(listOf(copy), viewModel.state.value.automaticBackups)
+        var delivered = 0
+        viewModel.saveAutomaticBackup(copy, SaveTarget("/private/copy", shownAs = "copy.json", deliver = { delivered++ }))
+        assertEquals(copy.path to "/private/copy", engine.savedCopy)
+        assertEquals(1, delivered)
+        assertEquals("The copy was saved to copy.json", viewModel.state.value.notice)
     }
 
     @Test
@@ -338,6 +354,14 @@ private class FakeSettingsEngine(
 ) : SettingsEngine {
     var restored: Pair<String, String?>? = null
     var exported: Pair<String, String?>? = null
+    var copies = emptyList<AutomaticBackup>()
+    var savedCopy: Pair<String, String>? = null
+
+    override suspend fun automaticBackups(): List<AutomaticBackup> = copies
+
+    override suspend fun saveAutomaticBackup(path: String, target: String) {
+        savedCopy = path to target
+    }
 
     override suspend fun previewFullBackup(path: String, secret: String?): FullBackupResult {
         if (secret != "password") throw BackupSecretException(wrong = secret != null)

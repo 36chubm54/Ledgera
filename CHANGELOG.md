@@ -206,7 +206,7 @@ This project adheres to Semantic Versioning.
 - Extracted reusable Rust storage CSV helpers alongside the Excel utility so later tabs can share bounded tabular import/export infrastructure instead of duplicating Operations-specific CSV I/O.
 - Kotlin Desktop: "Expense" in the Operations filter lists mandatory payments too, as Analytics counts them (Tkinter lists them apart). "Delete all" is not offered while a filter is on, and its shortcut says to reset the filter first: it used to delete the whole ledger, not the rows shown.
 
-- Tags may share a color. The colors other tags have stand at the end of the color window with the names of those tags, and can be chosen like any other. A new tag still takes the first free color by itself, and the app no longer changes repeated colors on its own. Update every device: an earlier version replaces a repeated color of one of the tags, and the replacement syncs back. Only colors are affected.
+- Tags may share a color. The color window shows the whole palette, and any color of it can be chosen. A new tag still takes the first free color by itself, and the app no longer changes repeated colors on its own. Update every device: an earlier version replaces a repeated color of one of the tags, and the replacement syncs back. Only colors are affected.
 
 ### Removed
 
@@ -216,6 +216,9 @@ This project adheres to Semantic Versioning.
 
 - "Join a group" in the sync settings did not open again after a cancelled load, or after another join, until the app was restarted.
 - Sync: a device behind NAT on the same computer (an emulator, a virtual machine) could be remembered at the computer's own address. Such an address is now forgotten, without an error on the screen, and the device exchanges from its side.
+- Android: the entries that "Replace with the group's data" replaced can be reached. Settings, "Data", lists the copies made before it with their date, to restore or to save to a file, and the message names that page instead of a path into the app's own folder. The desktop has the list too and keeps the path.
+- Android: when the system ended the app in the background, an open form was gone with what was typed in it. The section, the page of the settings and the form are there again, checked against the entry as it is now. Passwords and keys are never kept.
+- The commission of a transfer no longer shows the service mark `[transfer:1]` as its note in the journal, its form and Reports. The stored note and the exported files are as before.
 - Sync: entries of a device could stay unseen by another one after a cancelled replacement of the ledger, when the device joined the same group again with a merge, and after the ledger file was put back by hand from an older copy. The others remembered a place in the journal that the ledger had gone back behind; its numbers now only grow.
 - Sync: an entry could stay missing on a device for good, with both saying "Synchronized", when another device of the group answered at a remembered address. An exchange now checks which device answers before it asks for changes, and a device no longer exchanges with itself. After this update every device reads the entries of the others once more from the start, so what was lost comes back; update all devices.
 - Editing an operation: "Save" did nothing after a color was chosen for a new tag. In an operation that already had a tag the color window offered the taken colors as free ones, and the engine refused them; on Android the reason was hidden under the form. The window now knows the colors of all tags, and the form shows why it was not saved.

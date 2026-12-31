@@ -39,6 +39,7 @@ import app.ledgera.engine.UpdateMandatoryTemplateRequest as NativeUpdateMandator
 import app.ledgera.engine.UpdateRecordRequest as NativeUpdateRecordRequest
 import app.ledgera.engine.UpdateTransferRequest as NativeUpdateTransferRequest
 import app.ledgera.engine.TagColorAssignment as NativeTagColorAssignment
+import app.ledgera.model.AutomaticBackup
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.AuditFinding
 import app.ledgera.engine.OtherLedgerDto
@@ -1439,6 +1440,14 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
 
     override suspend fun importFullBackup(path: String, secret: String?): FullBackupResult = onEngine {
         withBackupErrors { engine.importBackup(path, secret) }.toModel()
+    }
+
+    override suspend fun automaticBackups(): List<AutomaticBackup> = onEngine {
+        withBackupErrors { engine.automaticBackups() }.map { AutomaticBackup(it.path, it.madeAt, it.`protected`) }
+    }
+
+    override suspend fun saveAutomaticBackup(path: String, target: String) = onEngine {
+        withBackupErrors { engine.saveAutomaticBackup(path, target) }
     }
 
     override suspend fun exportFullBackup(path: String, password: String?): FullBackupResult = onEngine {
