@@ -1625,7 +1625,7 @@ Loading was cancelled. This device is as it was before.	Загрузка отм�
 The ledger of {name} has not arrived: its loading was cancelled.	Учёт с устройства {name} не пришёл: загрузка отменена.
 Cancelling…	Отменяем…
 Entries before replacement	Записи до замены
-Copies that Ledgera made by itself before the data of a sync group replaced your entries	Копии, которые Ledgera сделала сама перед тем, как данные группы синхронизации заменили ваши записи
+Copies that Ledgera made by itself before the data of a sync group replaced your entries or another device deleted many of them	Копии, которые Ledgera сделала сама, прежде чем данные группы синхронизации заменили ваши записи или другое устройство удалило многие из них
 Save to a file	Сохранить в файл
 The copy was saved to {path}	Копия сохранена в {path}
 This copy is no longer there	Этой копии больше нет

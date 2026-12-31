@@ -132,7 +132,8 @@ pub fn protect_automatic_backups(db_path: &str) -> StorageResult<usize> {
         .map(|entry| entry.path())
         .filter(|path| {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            name.starts_with(AUTOMATIC_PREFIX) && name.ends_with(".json")
+            (name.starts_with(AUTOMATIC_PREFIX) || name.starts_with(DELETION_PREFIX))
+                && name.ends_with(".json")
         })
         .collect::<Vec<_>>();
     let failed = plain
@@ -143,6 +144,12 @@ pub fn protect_automatic_backups(db_path: &str) -> StorageResult<usize> {
 }
 
 pub const AUTOMATIC_PREFIX: &str = "ledgera-before-sync-";
+/// Copies made before another device deleted many entries here.
+const DELETION_PREFIX: &str = "ledgera-before-deletion-";
+/// How many of those are kept; the others are never removed.
+const DELETION_COPIES: usize = 3;
+/// One deletion of many entries comes in several pages: one copy is enough.
+const SAME_DELETION_S: i64 = 600;
 
 /// `backups/` next to the ledger.
 pub fn automatic_backup_folder(db_path: &str) -> PathBuf {
@@ -152,7 +159,7 @@ pub fn automatic_backup_folder(db_path: &str) -> PathBuf {
         .join("backups")
 }
 
-/// A copy of the entries that the data of a sync group replaced.
+/// A copy of the entries that the data of a sync group replaced or deleted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AutomaticBackup {
     pub path: String,
@@ -174,7 +181,10 @@ pub fn automatic_backups(db_path: &str) -> StorageResult<Vec<AutomaticBackup>> {
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let (made_at, extension) = name.strip_prefix(AUTOMATIC_PREFIX)?.split_once('.')?;
+            let (made_at, extension) = name
+                .strip_prefix(AUTOMATIC_PREFIX)
+                .or_else(|| name.strip_prefix(DELETION_PREFIX))?
+                .split_once('.')?;
             if !matches!(extension, "json" | "ledgera") {
                 return None;
             }
@@ -187,6 +197,37 @@ pub fn automatic_backups(db_path: &str) -> StorageResult<Vec<AutomaticBackup>> {
         .collect::<Vec<_>>();
     copies.sort_by_key(|copy| std::cmp::Reverse(copy.made_at));
     Ok(copies)
+}
+
+/// A copy of the ledger before another device deletes many entries here, unless
+/// there is one of the last minutes. Only the newest few of these are kept.
+pub fn back_up_before_deletion(db_path: &str, now_s: i64) -> StorageResult<()> {
+    let made = || -> StorageResult<Vec<AutomaticBackup>> {
+        let mut copies = automatic_backups(db_path)?;
+        copies.retain(|copy| {
+            Path::new(&copy.path)
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(DELETION_PREFIX))
+        });
+        Ok(copies)
+    };
+    if made()?
+        .iter()
+        .any(|copy| (0..SAME_DELETION_S).contains(&(now_s - copy.made_at)))
+    {
+        return Ok(());
+    }
+    let folder = automatic_backup_folder(db_path);
+    fs::create_dir_all(&folder)
+        .map_err(|error| format!("creating the backups folder failed: {}", error.kind()))?;
+    let stem = folder.join(format!("{DELETION_PREFIX}{now_s}"));
+    let new = export_automatic_backup(db_path, &stem.to_string_lossy())?;
+    // The new one stays even when an older one is from the future.
+    let older = made()?.into_iter().filter(|copy| copy.path != new);
+    for copy in older.skip(DELETION_COPIES - 1) {
+        let _ = fs::remove_file(copy.path);
+    }
+    Ok(())
 }
 
 /// Puts the copy at `path`, one of [`automatic_backups`], into the file `target` as it is.
@@ -419,6 +460,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn only_the_newest_copies_before_a_deletion_are_kept() {
+        let folder = Folder::new("deletion");
+        let ledger = folder.ledger("ledgera.db", "Savings");
+        let backups = automatic_backup_folder(&ledger);
+        fs::create_dir_all(&backups).unwrap();
+        for name in ["ledgera-before-sync-1.json", "mine.json"] {
+            fs::write(backups.join(name), "").unwrap();
+        }
+        let day = 86_400;
+        for at in [day, day + 599, 2 * day, 3 * day, 4 * day] {
+            back_up_before_deletion(&ledger, at).unwrap();
+        }
+        let made = automatic_backups(&ledger).unwrap();
+        assert_eq!(
+            made.iter().map(|copy| copy.made_at).collect::<Vec<_>>(),
+            [4 * day, 3 * day, 2 * day, 1]
+        );
+        assert!(preview_backup(&ledger, &made[0].path, None).is_ok());
+        assert!(backups.join("mine.json").exists());
+        // The clock went back: a copy is made all the same, and stays.
+        back_up_before_deletion(&ledger, 5).unwrap();
+        let made = automatic_backups(&ledger).unwrap();
+        assert_eq!(
+            made.iter().map(|copy| copy.made_at).collect::<Vec<_>>(),
+            [4 * day, 3 * day, 5, 1]
+        );
+    }
+
     #[cfg(feature = "encryption")]
     #[test]
     fn copies_of_an_encrypted_ledger_open_here_by_themselves_and_elsewhere_with_its_recovery_key() {
@@ -429,6 +499,8 @@ mod tests {
         fs::create_dir(&backups).unwrap();
         let old = backups.join("ledgera-before-sync-1.json");
         export_full_backup_json(&ledger, old.to_str().unwrap()).unwrap();
+        let deletion = backups.join("ledgera-before-deletion-1.json");
+        fs::copy(&old, &deletion).unwrap();
         let broken = backups.join("ledgera-before-sync-2.json");
         fs::create_dir(&broken).unwrap();
         let foreign = backups.join("my own.json");
@@ -440,8 +512,9 @@ mod tests {
         crate::encrypt_ledger(&ledger, &key, &file).unwrap();
         assert_eq!(protect_automatic_backups(&ledger), Ok(1));
         assert!(!old.exists());
+        assert!(!deletion.exists());
         assert!(foreign.exists());
-        assert_eq!(fs::read_dir(&backups).unwrap().count(), 3);
+        assert_eq!(fs::read_dir(&backups).unwrap().count(), 4);
 
         let old = old.with_extension("ledgera").to_str().unwrap().to_owned();
         let new = export_automatic_backup(&ledger, &folder.path("auto")).unwrap();

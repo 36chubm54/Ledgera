@@ -34,6 +34,7 @@ This project adheres to Semantic Versioning.
 ### Added
 
 - Dashboard: a goal can count only the wallets and assets marked for it, in any currency (at the current rate). The form shows what they come to and says when a wallet is already marked for another goal; the card names them under the amount. A goal with nothing marked counts all the money in its currency, as before. Goals can be edited ("Edit", or the shortcut for editing on the dashboard). Update every device together: an earlier version stops exchanging and asks for an update once a goal has marked money. See ADR 0017.
+- When another device deletes many operations here, for example after a restore on it, Ledgera first makes a copy of the ledger. The newest three are kept in Settings, Data, next to the entries from before a replacement.
 - Android: the first build of a client (`kotlin/ledgera-android`), version 0.1.0. It opens a ledger of its own on the phone with the shared UI and the Rust engine. Sync, the cloud, encryption, currency rates and phone layouts are not there yet.
 - Android 0.1.1: on a phone the sections stand in a bar at the bottom of the screen, with the less frequent ones under "More". Wide windows keep the side menu.
 - Android 0.1.2: phones have a type scale and spacing of their own. Operations scrolls as one list with the filters folded away, Debts stands in one column, and the buttons of a screen take one line. The desktop looks as before.

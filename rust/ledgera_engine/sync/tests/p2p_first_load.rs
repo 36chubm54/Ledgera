@@ -541,7 +541,16 @@ fn a_stop_works_when_the_host_is_heard_meanwhile() {
 /// hide what this device gives when it comes again.
 #[test]
 fn entries_arrive_after_a_stopped_load_the_host_read_from() {
-    let (mine, theirs) = (ledger("again-a"), full_ledger("again-b"));
+    // On a busy machine the load may be over before it is stopped.
+    assert!((0..5).any(entries_arrive_after_a_stop), "no load was stopped");
+}
+
+/// `false`: the load was over too soon.
+fn entries_arrive_after_a_stop(attempt: usize) -> bool {
+    let (mine, theirs) = (
+        ledger(&format!("again-a{attempt}")),
+        full_ledger(&format!("again-b{attempt}")),
+    );
     let add = |name: &str| {
         Connection::open(&mine)
             .unwrap()
@@ -571,7 +580,7 @@ fn entries_arrive_after_a_stopped_load_the_host_read_from() {
     let address = format!("127.0.0.1:{}", laptop.port());
     let own = format!("127.0.0.1:{}", phone.port());
     let code = laptop.open_pairing().unwrap().code;
-    let error = thread::scope(|scope| {
+    let joined = thread::scope(|scope| {
         let running = scope.spawn(|| phone.join_replacing(&address, &code));
         while phone.loading().flatten().is_none_or(|percent| percent < 1) {
             assert!(!running.is_finished());
@@ -592,8 +601,10 @@ fn entries_arrive_after_a_stopped_load_the_host_read_from() {
         }
         phone.cancel_load();
         running.join().unwrap()
-    })
-    .unwrap_err();
+    });
+    let Err(error) = joined else {
+        return false;
+    };
     assert_eq!(error.code, ErrorCode::LoadCancelled);
 
     add("after");
@@ -603,4 +614,5 @@ fn entries_arrive_after_a_stopped_load_the_host_read_from() {
         texts(&theirs, "SELECT category FROM records WHERE category <> 'Food' ORDER BY category"),
         ["after", "before 1", "before 2"]
     );
+    true
 }

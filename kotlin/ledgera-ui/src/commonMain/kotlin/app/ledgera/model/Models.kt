@@ -460,7 +460,7 @@ data class WalletDeleteResult(
     val action: String,
 )
 
-/** A copy the app made by itself of entries that the data of a sync group replaced. */
+/** A copy the app made by itself of entries that the data of a sync group replaced or deleted. */
 data class AutomaticBackup(
     val path: String,
     /** Unix time (s). */
