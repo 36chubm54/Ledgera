@@ -1,5 +1,9 @@
 package app.ledgera.debts
 
+import kotlinx.coroutines.flow.first
+import app.ledgera.shell.keptRow
+import app.ledgera.shell.KeptForm
+import app.ledgera.shell.KeepsForms
 import app.ledgera.localization.inputText
 import app.ledgera.bridge.DebtsEngine
 import app.ledgera.bridge.KeyedRow
@@ -76,6 +80,12 @@ private fun DebtItem.toEditDraft(): DebtEditDraft = DebtEditDraft(
     closed = status == "closed",
 )
 
+private fun DebtEditDraft.kept(): List<Any?> = listOf(debtId, kind, contactName, amount, createdAt, closed)
+
+private fun keptEditDraft(kept: Any?): DebtEditDraft = (kept as List<*>).let {
+    DebtEditDraft(it[0] as Long, it[1] as String, it[2] as String, it[3] as String, it[4] as String, it[5] as Boolean)
+}
+
 /** A payment elsewhere changes none of it. */
 private val debtFields = arrayOf(
     FormField<DebtEditDraft>({ it.contactName }, { into, from -> into.copy(contactName = from.contactName) }),
@@ -89,7 +99,7 @@ internal const val DEBT_CHANGED_ELSEWHERE_GONE_NOTICE = "Another device deleted 
 class DebtsViewModel(
     private val engine: DebtsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-) : LedgerScreen, PlaceRows {
+) : LedgerScreen, PlaceRows, KeepsForms {
     private val mutableState = MutableStateFlow(DebtsUiState(loading = true))
     val state: StateFlow<DebtsUiState> = mutableState.asStateFlow()
 
@@ -462,6 +472,49 @@ class DebtsViewModel(
 
     fun updateActionDraft(draft: DebtActionDraft) {
         mutableState.value = mutableState.value.copy(actionDraft = draft, error = null, notice = null)
+    }
+
+    override fun keptForms(): List<KeptForm> {
+        val current = mutableState.value
+        fun keyOf(debtId: Long) = current.debts.firstOrNull { it.id == debtId }
+        return listOfNotNull(
+            current.createDraft?.run { listOf("create", kind, contactName, walletId, amount, currency, createdAt, note) },
+            current.editDraft?.let { listOf("edit", keyOf(it.debtId)?.key, editForm.entry?.kept(), it.kept()) },
+            current.actionDraft?.let { draft ->
+                val debt = keyOf(draft.debtId)
+                listOf(
+                    "action", debt?.key, debt?.toEditDraft()?.kept(),
+                    draft.action, draft.walletId, draft.amount, draft.paymentDate, draft.note,
+                )
+            },
+        )
+    }
+
+    override suspend fun awaitEntries(): Boolean = state.first { !it.loading }.error == null
+
+    override fun reopen(form: KeptForm) {
+        if (form[0] == "create") {
+            updateDraft(
+                DebtDraft(
+                    form[1] as String, form[2] as String, form[3] as Long, form[4] as String, form[5] as String, form[6] as String, form[7] as String,
+                ),
+            )
+            return
+        }
+        val entry = keptEditDraft(form[2])
+        val debt = mutableState.value.debts.keptRow(form[1] as String?, entry, { it.id == entry.debtId }, { it.key }) { it.toEditDraft() }
+        if (debt == null) {
+            mutableState.value = mutableState.value.copy(notice = DEBT_CHANGED_ELSEWHERE_GONE_NOTICE)
+            return
+        }
+        if (debt.id != mutableState.value.selectedDebtId) selectDebt(debt.id)
+        if (form[0] == "edit") {
+            mutableState.value = mutableState.value.withForm(editForm.reopen(entry, keptEditDraft(form[3]), debt.toEditDraft()))
+        } else {
+            updateActionDraft(
+                DebtActionDraft(form[3] as String, debt.id, form[4] as Long, form[5] as String, form[6] as String, form[7] as String),
+            )
+        }
     }
 
     fun submitDebtAction() {

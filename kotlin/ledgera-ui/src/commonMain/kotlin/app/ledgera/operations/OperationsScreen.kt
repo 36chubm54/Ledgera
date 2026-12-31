@@ -1,5 +1,6 @@
 package app.ledgera.operations
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.ledgera.ui.LedgerTextField
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -166,9 +167,9 @@ fun OperationsScreen(
     val pendingShortcut by shortcutController.pendingCommand
     val pageScrollState = rememberScrollState(scroll.wanted?.page ?: 0)
     val journalListState = rememberPlaceListState(scroll, ready = state.records.isNotEmpty(), page = pageScrollState)
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var createOperationType by remember { mutableStateOf("income") }
-    var showTransferDialog by remember { mutableStateOf(false) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var createOperationType by rememberSaveable { mutableStateOf("income") }
+    var showTransferDialog by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmTransferDelete by remember { mutableStateOf(false) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
@@ -426,7 +427,9 @@ fun OperationsScreen(
         }
     }
 
-    if (showCreateDialog) {
+    // After Android ended the app a form is there again before its wallets are.
+    val walletsRead = state.wallets.isNotEmpty() || !state.loading
+    if (showCreateDialog && walletsRead) {
         CreateOperationDialog(
             wallets = state.wallets,
             initialType = createOperationType,
@@ -446,7 +449,7 @@ fun OperationsScreen(
             onCancel = { showCreateDialog = false },
         )
     }
-    if (showTransferDialog) {
+    if (showTransferDialog && walletsRead) {
         CreateTransferDialog(
             wallets = state.wallets,
             baseCurrency = state.baseCurrency,
@@ -651,14 +654,14 @@ private fun CreateTransferDialog(
     onCancel: () -> Unit,
 ) {
     val initialFocus = rememberInitialFocusRequester()
-    var fromWalletId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: 0L) }
-    var toWalletId by remember { mutableStateOf(wallets.drop(1).firstOrNull()?.id ?: 0L) }
-    var date by remember { mutableStateOf(todayText()) }
-    var amount by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf(baseCurrency) }
-    var commissionAmount by remember { mutableStateOf("0") }
-    var commissionCurrency by remember { mutableStateOf(baseCurrency) }
-    var note by remember { mutableStateOf("") }
+    var fromWalletId by rememberSaveable { mutableStateOf(wallets.firstOrNull()?.id ?: 0L) }
+    var toWalletId by rememberSaveable { mutableStateOf(wallets.drop(1).firstOrNull()?.id ?: 0L) }
+    var date by rememberSaveable { mutableStateOf(todayText()) }
+    var amount by rememberSaveable { mutableStateOf("") }
+    var currency by rememberSaveable { mutableStateOf(baseCurrency) }
+    var commissionAmount by rememberSaveable { mutableStateOf("0") }
+    var commissionCurrency by rememberSaveable { mutableStateOf(baseCurrency) }
+    var note by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(wallets, baseCurrency) {
         if (wallets.none { it.id == fromWalletId }) {
@@ -875,15 +878,15 @@ private fun CreateOperationDialog(
     onSubmit: (CreateOperationRequest) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var type by remember(initialType) { mutableStateOf(initialType) }
-    var date by remember { mutableStateOf(todayText()) }
-    var amount by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var tags by remember { mutableStateOf("") }
-    var chosenTagColors by remember { mutableStateOf(emptyMap<String, String>()) }
-    var walletId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: 0L) }
-    var currency by remember { mutableStateOf(baseCurrency) }
+    var type by rememberSaveable(initialType) { mutableStateOf(initialType) }
+    var date by rememberSaveable { mutableStateOf(todayText()) }
+    var amount by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var tags by rememberSaveable { mutableStateOf("") }
+    var chosenTagColors by rememberSaveable { mutableStateOf(emptyMap<String, String>()) }
+    var walletId by rememberSaveable { mutableStateOf(wallets.firstOrNull()?.id ?: 0L) }
+    var currency by rememberSaveable { mutableStateOf(baseCurrency) }
 
     LaunchedEffect(wallets, baseCurrency) {
         if (wallets.none { it.id == walletId }) {
@@ -1220,15 +1223,18 @@ private fun EditOperationFields(
             suggestions = categorySuggestions,
             menuWidth = DialogContentWidth,
         )
-        AutocompleteTextField(
-            modifier = dialogFieldModifier(),
-            value = draft.note,
-            onValueChange = { onDraftChanged(draft.copy(note = it)) },
-            label = "Note",
-            suggestions = noteSuggestions,
-            menuWidth = DialogContentWidth,
-            showSuggestionsOnBlank = false,
-        )
+        // A person who changed the mark of a commission would cut it off from its transfer.
+        if (!isTransferCommissionMarker(draft.note)) {
+            AutocompleteTextField(
+                modifier = dialogFieldModifier(),
+                value = draft.note,
+                onValueChange = { onDraftChanged(draft.copy(note = it)) },
+                label = "Note",
+                suggestions = noteSuggestions,
+                menuWidth = DialogContentWidth,
+                showSuggestionsOnBlank = false,
+            )
+        }
         TagAutocompleteField(
             modifier = dialogFieldModifier(),
             value = draft.tagsText,

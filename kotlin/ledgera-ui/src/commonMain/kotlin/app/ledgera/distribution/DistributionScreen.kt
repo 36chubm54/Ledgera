@@ -1,5 +1,8 @@
 package app.ledgera.distribution
 
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.ledgera.ui.LedgerTextField
 import app.ledgera.ui.FormProblem
 import app.ledgera.ui.OutlinedButton
@@ -105,7 +108,7 @@ fun DistributionScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
-    var dialog by remember { mutableStateOf<DistributionDialog?>(null) }
+    var dialog by rememberSaveable(stateSaver = DistributionDialogSaver) { mutableStateOf<DistributionDialog?>(null) }
     val shortcutController = LocalShortcutController.current
     val pendingShortcut by shortcutController.pendingCommand
     val dialogOpen = dialog != null
@@ -173,6 +176,24 @@ internal sealed class DistributionDialog {
     data class NewSubitem(val parentItemId: Long) : DistributionDialog()
     data class EditNode(val id: Long, val subitem: Boolean, val initialName: String, val initialPct: String) : DistributionDialog()
 }
+
+private val DistributionDialogSaver = Saver<DistributionDialog?, List<Any>>(
+    save = { dialog ->
+        when (dialog) {
+            null -> null
+            DistributionDialog.NewItem -> emptyList()
+            is DistributionDialog.NewSubitem -> listOf(dialog.parentItemId)
+            is DistributionDialog.EditNode -> listOf(dialog.id, dialog.subitem, dialog.initialName, dialog.initialPct)
+        }
+    },
+    restore = { kept ->
+        when (kept.size) {
+            0 -> DistributionDialog.NewItem
+            1 -> DistributionDialog.NewSubitem(kept[0] as Long)
+            else -> DistributionDialog.EditNode(kept[0] as Long, kept[1] as Boolean, kept[2] as String, kept[3] as String)
+        }
+    },
+)
 
 private sealed class DistributionTreeRow {
     data class Group(val name: String) : DistributionTreeRow()
@@ -512,6 +533,11 @@ internal fun DistributionFrozenRow.columnsFor(items: List<DistributionItem>): Li
 
 private data class DistributionDraft(val name: String, val group: String, val pct: String)
 
+private val DistributionDraftSaver = listSaver<DistributionDraft, String>(
+    save = { listOf(it.name, it.group, it.pct) },
+    restore = { DistributionDraft(it[0], it[1], it[2]) },
+)
+
 private val distributionFields = arrayOf(
     FormField<DistributionDraft>({ it.name }, { into, from -> into.copy(name = from.name) }),
     FormField({ it.group }, { into, from -> into.copy(group = from.group) }),
@@ -537,6 +563,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
     val form = rememberOpenForm(
         dialog,
         now ?: DistributionDraft(edited?.initialName.orEmpty(), "", edited?.initialPct ?: "0"),
+        DistributionDraftSaver,
         *distributionFields,
     )
     val (name, group, pct) = form.draft

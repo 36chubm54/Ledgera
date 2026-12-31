@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -161,61 +162,64 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         pressed
                     }
                     val backgroundWork = app.background.work()
-                    AppShell(
-                        ledger = ledger,
-                        modifier = forwardButton,
-                        distributionReserveDays = reserveDays,
-                        onDistributionReserveDaysChange = {
-                            kept.saveDistributionReserveDays(it)
-                            reserveDays = it
-                            ledger.distribution.updateAutoFreezeGraceDays(it)
-                        },
-                        appearance = appearance,
-                        onAppearanceChange = {
-                            settings.appearance = it
-                            appearance = it
-                        },
-                        regionOptions = regions,
-                        onLanguageChange = changeLanguage,
-                        onRegionChange = changeRegion,
-                        startupNotice = notice,
-                        onStartupNoticeShown = { notice = null },
-                        suggestedCurrency = homeCurrency,
-                        sectionBar = sectionBar,
-                        appBuild = app.build,
-                        outOfSight = { !app.isVisible },
-                        profiles = app.profiles,
-                        backgroundWork = backgroundWork,
-                        operationsFileActions = app.files.operations,
-                        mandatoryFileActions = app.files.mandatory,
-                        reportsFileActions = app.files.reports,
-                        settingsFileActions = app.files.settings,
-                    )
-                    if (setupPending) {
-                        InitialSetupWizard(
-                            engine = ledger.engine,
-                            suggestedCurrency = currency,
-                            language = language,
-                            region = region,
-                            regionOptions = regions,
-                            onLanguageChange = changeLanguage,
-                            onRegionChange = changeRegion,
+                    // What Android kept of one profile is not for the form of another.
+                    key(hostState.current.id) {
+                        AppShell(
+                            ledger = ledger,
+                            modifier = forwardButton,
+                            distributionReserveDays = reserveDays,
+                            onDistributionReserveDaysChange = {
+                                kept.saveDistributionReserveDays(it)
+                                reserveDays = it
+                                ledger.distribution.updateAutoFreezeGraceDays(it)
+                            },
                             appearance = appearance,
                             onAppearanceChange = {
                                 settings.appearance = it
                                 appearance = it
                             },
-                            syncViewModel = ledger.sync,
-                            accountViewModel = ledger.account,
-                            fileActions = app.files.settings,
-                            canProtect = ledger.protection?.state?.collectAsState()?.value?.storeAvailable == true,
-                        ) { protect ->
-                            ledger.setupCompleted()
-                            if (protect) {
-                                ledger.showProtection()
-                                ledger.protection?.enable()
+                            regionOptions = regions,
+                            onLanguageChange = changeLanguage,
+                            onRegionChange = changeRegion,
+                            startupNotice = notice,
+                            onStartupNoticeShown = { notice = null },
+                            suggestedCurrency = homeCurrency,
+                            sectionBar = sectionBar,
+                            appBuild = app.build,
+                            outOfSight = { !app.isVisible },
+                            profiles = app.profiles,
+                            backgroundWork = backgroundWork,
+                            operationsFileActions = app.files.operations,
+                            mandatoryFileActions = app.files.mandatory,
+                            reportsFileActions = app.files.reports,
+                            settingsFileActions = app.files.settings,
+                        )
+                        if (setupPending) {
+                            InitialSetupWizard(
+                                engine = ledger.engine,
+                                suggestedCurrency = currency,
+                                language = language,
+                                region = region,
+                                regionOptions = regions,
+                                onLanguageChange = changeLanguage,
+                                onRegionChange = changeRegion,
+                                appearance = appearance,
+                                onAppearanceChange = {
+                                    settings.appearance = it
+                                    appearance = it
+                                },
+                                syncViewModel = ledger.sync,
+                                accountViewModel = ledger.account,
+                                fileActions = app.files.settings,
+                                canProtect = ledger.protection?.state?.collectAsState()?.value?.storeAvailable == true,
+                            ) { protect ->
+                                ledger.setupCompleted()
+                                if (protect) {
+                                    ledger.showProtection()
+                                    ledger.protection?.enable()
+                                }
+                                notice = "Initial setup saved"
                             }
-                            notice = "Initial setup saved"
                         }
                     }
                     app.background.FirstQuestion(backgroundWork)

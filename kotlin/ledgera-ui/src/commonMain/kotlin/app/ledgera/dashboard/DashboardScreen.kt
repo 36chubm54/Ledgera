@@ -1,5 +1,8 @@
 package app.ledgera.dashboard
 
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.ledgera.ui.OutlinedButton
@@ -131,6 +134,9 @@ private sealed class DashboardDialog {
     data class DeleteGoal(val goal: DashboardGoal) : DashboardDialog()
     data object CreateGoal : DashboardDialog()
 
+    /** [EditAsset] that was open when Android ended the app, until the assets are read. */
+    data class ReopenAsset(val assetId: Long) : DashboardDialog()
+
     /** Another device deleted what the window is about. */
     fun isGone(snapshot: DashboardSnapshot): Boolean {
         val assetId = when (this) {
@@ -138,11 +144,34 @@ private sealed class DashboardDialog {
             is DeactivateAsset -> asset.id
             is DeleteAsset -> asset.id
             is DeleteGoal -> return snapshot.goals.none { it.id == goal.id }
+            is ReopenAsset -> assetId
             CreateAsset, RefreshAssets, CreateGoal -> return false
         }
         return snapshot.assets.none { it.id == assetId }
     }
 }
+
+/** The forms come back after Android ended the app; a question whether to delete something does not. */
+private val DashboardDialogSaver = Saver<DashboardDialog?, Any>(
+    save = { dialog ->
+        when (dialog) {
+            DashboardDialog.CreateAsset -> "asset"
+            DashboardDialog.RefreshAssets -> "refresh"
+            DashboardDialog.CreateGoal -> "goal"
+            is DashboardDialog.EditAsset -> dialog.asset.id
+            is DashboardDialog.ReopenAsset -> dialog.assetId
+            else -> null
+        }
+    },
+    restore = { kept ->
+        when (kept) {
+            "asset" -> DashboardDialog.CreateAsset
+            "refresh" -> DashboardDialog.RefreshAssets
+            "goal" -> DashboardDialog.CreateGoal
+            else -> (kept as? Long)?.let(DashboardDialog::ReopenAsset)
+        }
+    },
+)
 
 private data class TypedSnapshot(val value: String, val note: String)
 
@@ -160,7 +189,7 @@ fun DashboardScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
-    var dialog by remember { mutableStateOf<DashboardDialog?>(null) }
+    var dialog by rememberSaveable(stateSaver = DashboardDialogSaver) { mutableStateOf<DashboardDialog?>(null) }
     val shortcutController = LocalShortcutController.current
     val pendingShortcut by shortcutController.pendingCommand
     val dialogOpen = dialog != null
@@ -257,9 +286,13 @@ fun DashboardScreen(
         if (snapshotNow != null && dialog?.isGone(snapshotNow) == true) {
             dialog = null
             viewModel.reportEntryGone()
+            return@LaunchedEffect
+        }
+        (dialog as? DashboardDialog.ReopenAsset)?.let { reopened ->
+            snapshotNow?.assets?.firstOrNull { it.id == reopened.assetId }?.let { dialog = DashboardDialog.EditAsset(it) }
         }
     }
-    dialog?.let {
+    dialog?.takeIf { snapshotNow != null || !state.loading }?.let {
         DashboardDialogHost(
             dialog = it,
             goals = state.snapshot?.goals.orEmpty(),
@@ -635,6 +668,7 @@ private fun DashboardDialogHost(
             onDismiss = close,
         )
         DashboardDialog.CreateGoal -> GoalDialog(viewModel, close)
+        is DashboardDialog.ReopenAsset -> Unit
     }
 }
 
@@ -658,6 +692,16 @@ private val assetFields = arrayOf(
     FormField({ it.note }, { into, from -> into.copy(note = from.note) }),
 )
 
+private val AssetDraftSaver = listSaver<AssetDraft, String>(
+    save = { listOf(it.name, it.category, it.currency, it.value, it.date, it.note) },
+    restore = { AssetDraft(it[0], it[1], it[2], it[3], it[4], it[5]) },
+)
+
+private val TypedSnapshotsSaver = Saver<Map<Long, TypedSnapshot>, Map<Long, List<String>>>(
+    save = { typed -> typed.mapValues { (_, row) -> listOf(row.value, row.note) } },
+    restore = { kept -> kept.mapValues { (_, row) -> TypedSnapshot(row[0], row[1]) } },
+)
+
 private fun DashboardAsset.toDraft() =
     AssetDraft(name, category, currency, currentValue.inputText(), currentSnapshotDate.orEmpty(), note)
 
@@ -666,7 +710,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
     val state by viewModel.state.collectAsState()
     val now = asset?.let { opened -> state.snapshot?.assets?.firstOrNull { it.id == opened.id } ?: opened }
     val baseCurrency = state.snapshot?.baseCurrency.orEmpty()
-    val form = rememberOpenForm(asset?.id, now?.toDraft() ?: AssetDraft("", "bank", baseCurrency, "0", "", ""), *assetFields)
+    val form = rememberOpenForm(asset?.id, now?.toDraft() ?: AssetDraft("", "bank", baseCurrency, "0", "", ""), AssetDraftSaver, *assetFields)
     val (name, category, currency, value, date, note) = form.draft
     val initialFocus = rememberInitialFocusRequester()
     val validValue = MoneyValidation.isNonNegativeMoneyAmount(value)
@@ -741,10 +785,10 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
 internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit) {
     val state by viewModel.state.collectAsState()
     val assets = state.snapshot?.assets.orEmpty().filter { it.isActive }
-    var date by remember { mutableStateOf(DateValidation.formatYmd(currentLedgerDate())) }
+    var date by rememberSaveable { mutableStateOf(DateValidation.formatYmd(currentLedgerDate())) }
     // By asset, apart from the list: it is read again when a sync brings something, and what was
     // typed must outlive that. A row nobody touched shows the new value.
-    var typed by remember { mutableStateOf(emptyMap<Long, TypedSnapshot>()) }
+    var typed by rememberSaveable(stateSaver = TypedSnapshotsSaver) { mutableStateOf(emptyMap<Long, TypedSnapshot>()) }
     val rows = assets.map { asset -> AssetRefreshRow(asset, typed[asset.id] ?: asset.asShown()) }
     fun type(asset: DashboardAsset, snapshot: TypedSnapshot) {
         typed = if (snapshot == asset.asShown()) typed - asset.id else typed + (asset.id to snapshot)
@@ -840,7 +884,7 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
 internal fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
     val initialFocus = rememberInitialFocusRequester()
     val baseCurrency = viewModel.state.value.snapshot?.baseCurrency.orEmpty()
-    var title by remember { mutableStateOf("") }; var target by remember { mutableStateOf("") }; var currency by remember { mutableStateOf(baseCurrency) }; var date by remember { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf("") }; var target by rememberSaveable { mutableStateOf("") }; var currency by rememberSaveable { mutableStateOf(baseCurrency) }; var date by rememberSaveable { mutableStateOf("") }
     val validTarget = MoneyValidation.isPositiveMoneyAmount(target)
     val validDate = date.isBlank() || DateValidation.formatGuiDateToYmd(date) != null
     val invalid = title.isBlank() || !validTarget || !CurrencyValidation.isValidCurrencyCode(currency) || !validDate

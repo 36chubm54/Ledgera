@@ -215,6 +215,7 @@ This project adheres to Semantic Versioning.
 ### Fixed
 
 - Android: the entries that "Replace with the group's data" replaced can be reached. Settings, "Data", lists the copies made before it with their date, to restore or to save to a file, and the message names that page instead of a path into the app's own folder. The desktop has the list too and keeps the path.
+- Android: when the system ended the app in the background, an open form was gone with what was typed in it. The section, the page of the settings and the form are there again, checked against the entry as it is now. Passwords and keys are never kept.
 - The commission of a transfer no longer shows the service mark `[transfer:1]` as its note in the journal, its form and Reports. The stored note and the exported files are as before.
 - Sync: entries of a device could stay unseen by another one after a cancelled replacement of the ledger, when the device joined the same group again with a merge, and after the ledger file was put back by hand from an older copy. The others remembered a place in the journal that the ledger had gone back behind; its numbers now only grow.
 - Sync: an entry could stay missing on a device for good, with both saying "Synchronized", when another device of the group answered at a remembered address. An exchange now checks which device answers before it asks for changes, and a device no longer exchanges with itself. After this update every device reads the entries of the others once more from the start, so what was lost comes back; update all devices.

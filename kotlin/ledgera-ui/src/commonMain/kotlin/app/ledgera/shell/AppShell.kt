@@ -178,6 +178,7 @@ fun AppShell(
     outOfSight: (() -> Boolean)? = null,
     backgroundWork: BackgroundWork? = null,
 ) {
+    KeepPlaceAndForms(ledger)
     val viewModel = ledger.shell
     val operationsViewModel = ledger.operations
     val debtsViewModel = ledger.debts

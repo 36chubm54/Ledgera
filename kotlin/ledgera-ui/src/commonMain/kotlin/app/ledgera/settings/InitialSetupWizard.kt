@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.fillMaxSize
 import app.ledgera.ui.FormDialog
 import androidx.compose.animation.AnimatedContent
@@ -183,13 +184,13 @@ private fun WizardDialog(
 
     val quickCurrencies = remember(suggestedCurrency) { InitialSetupValidation.quickCurrencies(suggestedCurrency) }
     // Follows the region picked on the first page until the user picks a currency.
-    var chosenCurrency by remember { mutableStateOf<String?>(null) }
+    var chosenCurrency by rememberSaveable { mutableStateOf<String?>(null) }
     val currency = chosenCurrency ?: InitialSetupValidation.defaultCurrency(suggestedCurrency)
     // The catalog may still be loading when the wizard first composes, and the language can change
     // on the first page, so the default name follows the current translation until the user types.
-    var customName by remember { mutableStateOf<String?>(null) }
+    var customName by rememberSaveable { mutableStateOf<String?>(null) }
     val walletName = customName ?: localization.text("Main Wallet")
-    var balance by remember { mutableStateOf("") }
+    var balance by rememberSaveable { mutableStateOf("") }
     var showLedgerErrors by remember { mutableStateOf(false) }
 
     var error by remember { mutableStateOf<String?>(null) }

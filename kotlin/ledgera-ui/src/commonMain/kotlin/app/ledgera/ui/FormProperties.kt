@@ -1,7 +1,7 @@
 package app.ledgera.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.DialogProperties
 
 /** For an edit form that follows its entry (see [OpenForm]): what another device changed is not typed here. */
@@ -14,7 +14,8 @@ internal fun openFormProperties(touched: Boolean): DialogProperties =
  */
 @Composable
 internal fun formProperties(vararg input: Any?): DialogProperties {
-    val now = input.asList()
-    val opened = remember { now }
+    // A hash: Android keeps it while the app is out of memory, and an input may be a password.
+    val now = input.asList().toString().hashCode()
+    val opened = rememberSaveable { now }
     return DialogProperties(dismissOnClickOutside = now == opened)
 }

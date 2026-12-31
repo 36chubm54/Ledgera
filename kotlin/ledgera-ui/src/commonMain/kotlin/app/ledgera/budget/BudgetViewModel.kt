@@ -1,5 +1,8 @@
 package app.ledgera.budget
 
+import kotlinx.coroutines.flow.first
+import app.ledgera.shell.KeptForm
+import app.ledgera.shell.KeepsForms
 import app.ledgera.localization.inputText
 import app.ledgera.bridge.BudgetEngine
 import app.ledgera.bridge.KeyedRow
@@ -62,7 +65,7 @@ class BudgetViewModel(
     private val engine: BudgetEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     loadOnStart: Boolean = true,
-) : LedgerScreen, PlaceRows {
+) : LedgerScreen, PlaceRows, KeepsForms {
     private val mutableState = MutableStateFlow(BudgetUiState(loading = true))
     val state: StateFlow<BudgetUiState> = mutableState.asStateFlow()
     private val loads = LatestLoad(scope, engine::currentVersion)
@@ -292,6 +295,35 @@ class BudgetViewModel(
                 .onSuccess { mutableState.value = mutableState.value.copy(editLimitBudgetId = null, loading = false, notice = "Budget limit updated"); refresh() }
                 .onFailure { error -> mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to update budget") }
         }
+    }
+
+    override fun keptForms(): List<KeptForm> {
+        val current = mutableState.value
+        return listOfNotNull(
+            current.createDraft?.run { listOf("create", scopeType, scopeValue, startDate, endDate, limitBase, includeMandatory) },
+            current.editLimitBudgetId?.let { listOf("limit", it, limitForm.entry, current.editLimit) },
+        )
+    }
+
+    override suspend fun awaitEntries(): Boolean = state.first { !it.loading }.error == null
+
+    override fun reopen(form: KeptForm) {
+        if (form[0] == "create") {
+            openCreateDialog()
+            updateDraft(
+                BudgetDraft(
+                    form[1] as String, form[2] as String, form[3] as String, form[4] as String, form[5] as String, form[6] as Boolean,
+                ),
+            )
+            return
+        }
+        val budget = mutableState.value.budgets.firstOrNull { it.id == form[1] }
+        if (budget == null) {
+            mutableState.value = mutableState.value.copy(notice = ENTRY_GONE_NOTICE)
+            return
+        }
+        val limit = limitForm.reopen(form[2] as String, form[3] as String, budget.limitBase.inputText())
+        mutableState.value = mutableState.value.withLimit(limit).copy(editLimitBudgetId = budget.id, selectedBudgetId = budget.id)
     }
 
     fun requestDelete() {
