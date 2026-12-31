@@ -772,7 +772,9 @@ fun AppShell(
                     ) { section ->
                     // A screen on its way out no longer speaks for the page.
                     CompositionLocalProvider(LocalPhonePage provides phonePage.takeIf { section == selectedSection }) {
-                    sectionStates.SaveableStateProvider(section) {
+                    // By name: the hash of an enum is another one in every process, and Android would
+                    // not find what it kept of the section after it ended the app.
+                    sectionStates.SaveableStateProvider(section.name) {
                     when (section) {
                         DesktopSection.Operations -> OperationsScreen(
                             operationsViewModel,
