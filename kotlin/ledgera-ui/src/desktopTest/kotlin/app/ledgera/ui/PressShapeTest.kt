@@ -30,6 +30,14 @@ class PressShapeTest {
         assertEquals(insideCards.filterKeys { name -> sources.walkTopDown().any { it.name == name } }, square)
     }
 
+    /** The border of the outlined button of Material is hardly seen, see [OutlinedButton]. */
+    @Test
+    fun everyOutlinedButtonIsThatOfTheApp() {
+        val others = sources.walkTopDown().filter { it.extension == "kt" && it.name != "OutlinedButton.kt" }
+            .filter { "material3.OutlinedButton" in it.readText() }.map { it.name }.toList()
+        assertEquals(emptyList(), others)
+    }
+
     /** The modifiers of the same chain before [end]: back to the bracket, the comma or the "=" that opens it. */
     private fun chainBefore(text: String, end: Int): String {
         var depth = 0

@@ -88,7 +88,7 @@ fun main(args: Array<String>) {
                     LocalFullScreenForms provides isPhoneWindow(width, height),
                     LocalReducedMotion provides reduced,
                 ) {
-                    Surface(Modifier.fillMaxSize()) {
+                    Surface(Modifier.fillMaxSize(), color = app.ledgera.theme.Ledgera.colors.page) {
                         AppShell(
                             ledger = ledger,
                             appearance = appearance,

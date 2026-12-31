@@ -1,5 +1,6 @@
 package app.ledgera.debts
 
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.followExpanding
 import app.ledgera.ui.ExpandingCard
 import androidx.compose.ui.semantics.Role
@@ -82,7 +83,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

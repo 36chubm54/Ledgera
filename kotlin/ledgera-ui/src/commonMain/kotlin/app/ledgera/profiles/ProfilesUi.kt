@@ -31,7 +31,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,6 +66,7 @@ import app.ledgera.ui.DestructiveButton
 import app.ledgera.ui.FormDialog
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.MoreActionsButton
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.PageAction
 import app.ledgera.ui.SaveTarget
 import app.ledgera.ui.SectionCard

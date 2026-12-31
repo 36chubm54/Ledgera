@@ -11,7 +11,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import app.ledgera.model.SyncAsked
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.theme.Ledgera
+import app.ledgera.ui.OutlinedButton
 
 /** What follows a tap on a device found nearby. */
 @Composable

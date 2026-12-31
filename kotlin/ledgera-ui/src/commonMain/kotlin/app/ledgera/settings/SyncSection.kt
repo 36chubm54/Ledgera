@@ -5,6 +5,7 @@ package app.ledgera.settings
 import androidx.compose.ui.draw.clip
 import app.ledgera.ui.LedgerTextField
 import androidx.compose.ui.text.style.TextOverflow
+import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.FormDialog
 import app.ledgera.ui.SwitchLine
@@ -25,7 +26,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
