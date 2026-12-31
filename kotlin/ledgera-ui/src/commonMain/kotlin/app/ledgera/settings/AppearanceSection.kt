@@ -125,6 +125,7 @@ private fun TrueBlackOption(
     val enabled = appearance.trueBlackAvailable
     Row(
         modifier = Modifier
+            .clip(MaterialTheme.shapes.small)
             .toggleable(
                 value = appearance.trueBlack,
                 enabled = enabled,

@@ -1,5 +1,6 @@
 package app.ledgera.budget
 
+import androidx.compose.ui.draw.clip
 import app.ledgera.ui.shortWhen
 import app.ledgera.ui.LedgerTextField
 import app.ledgera.theme.LocalPhoneLayout
@@ -226,7 +227,7 @@ private fun BudgetRow(
         else -> MaterialTheme.colorScheme.primary
     }
     Card(
-        Modifier.fillMaxWidth().clickable(onClick = onClick),
+        Modifier.fillMaxWidth().clip(CardDefaults.shape).clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.padding(LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {

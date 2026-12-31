@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import androidx.compose.ui.draw.clip
 import app.ledgera.ui.CheckRow
 import app.ledgera.ui.touchRowHeight
 import androidx.compose.foundation.layout.Arrangement
@@ -162,7 +163,7 @@ internal fun BackupSecretDialog(busy: Boolean, error: String?, onSubmit: (String
 @Composable
 internal fun ChoiceRow(title: String, description: String, selected: Boolean, onSelect: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onSelect).touchRowHeight(),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).selectable(selected, role = Role.RadioButton, onClick = onSelect).touchRowHeight(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
     ) {

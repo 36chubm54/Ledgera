@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.draw.clip
 import app.ledgera.localization.LocalAppLocalization
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -322,6 +323,7 @@ private fun TagColorPickerDialog(
                                 color = if (color == currentColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                 shape = CircleShape,
                             )
+                            .clip(CircleShape)
                             .selectable(color == currentColor, enabled = !occupied, role = Role.RadioButton) { onColorSelected(color) }
                             .semantics { contentDescription = description },
                         contentAlignment = androidx.compose.ui.Alignment.Center,

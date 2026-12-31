@@ -2,6 +2,7 @@
 
 package app.ledgera.settings
 
+import androidx.compose.ui.draw.clip
 import app.ledgera.ui.LedgerTextField
 import androidx.compose.ui.text.style.TextOverflow
 import app.ledgera.ui.dialogWidth
@@ -376,6 +377,7 @@ private fun NearbyDevices(state: SyncUiState, pairing: TapPairingState, onConnec
     nearby.forEach { device ->
         Row(
             Modifier.fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
                 .clickable(enabled = free, role = Role.Button) { onConnect(device) }
                 .padding(vertical = LedgeraSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
@@ -448,6 +450,7 @@ private fun PeerRow(
                     LText(
                         "Last exchange: ${formatSyncTime(at)} · ↓ ${peer.lastReceived} · ↑ ${peer.lastSent}",
                         modifier = Modifier
+                            .clip(MaterialTheme.shapes.extraSmall)
                             .clickable(role = Role.Button) { expanded = !expanded }
                             .padding(vertical = LedgeraSpacing.xs),
                         style = MaterialTheme.typography.bodySmall,

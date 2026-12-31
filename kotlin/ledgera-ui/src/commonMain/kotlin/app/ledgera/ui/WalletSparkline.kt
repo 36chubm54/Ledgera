@@ -84,7 +84,7 @@ internal fun WalletSparkline(
         state = tooltip,
         modifier = modifier,
     ) {
-        val tap = if (hints == null) Modifier else Modifier.clickable {
+        val tap = if (hints == null) Modifier else Modifier.clickable(interactionSource = null, indication = null) {
             hints.openedSparkline()
             scope.launch { tooltip.show() }
         }

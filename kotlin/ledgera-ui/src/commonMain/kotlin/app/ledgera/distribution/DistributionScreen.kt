@@ -315,7 +315,7 @@ private fun DistributionItemRow(
     ) {
         if (item.subitems.isNotEmpty()) {
             Box(
-                Modifier.width(32.dp).clickable { viewModel.toggleExpanded(id) }.touchRowHeight(),
+                Modifier.width(32.dp).clip(MaterialTheme.shapes.small).clickable { viewModel.toggleExpanded(id) }.touchRowHeight(),
                 contentAlignment = Alignment.Center,
             ) { Text(if (expanded) "▾" else "▸") }
         } else {
