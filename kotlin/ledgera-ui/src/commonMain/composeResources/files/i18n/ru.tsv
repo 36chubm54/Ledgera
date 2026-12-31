@@ -600,7 +600,7 @@ Switch to {section}	Перейти: {section}
 System	Системный
 Tag	Тег
 Tag breakdown	Разбивка по тегам
-Faded colors belong to other tags	Бледные цвета заняты другими тегами
+Other tags already have these	Уже есть у других тегов
 Tag color	Цвет тега
 Tags	Теги
 Tags, comma-separated	Теги через запятую
@@ -1480,7 +1480,6 @@ Distribution percentage precision is invalid	В проценте не больш
 Asset name is required	Введите название актива
 Goal title and positive target amount are required	Введите название цели и сумму больше нуля
 Tag name must not be empty	Введите название тега
-Tag color {hidden} is already assigned to {name}	Этот цвет уже занят тегом «{name}»
 Note cannot be a transfer commission marker; commissions are created with the transfer	Такое описание занято комиссиями переводов: введите другое
 Transfer commission date, wallet, type, category, and marker note are controlled by the transfer	Комиссию меняют вместе с её переводом
 Transfer commission must be deleted with its transfer	Комиссию удаляют вместе с её переводом

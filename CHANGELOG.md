@@ -205,6 +205,8 @@ This project adheres to Semantic Versioning.
 - Extracted reusable Rust storage CSV helpers alongside the Excel utility so later tabs can share bounded tabular import/export infrastructure instead of duplicating Operations-specific CSV I/O.
 - Kotlin Desktop: "Expense" in the Operations filter lists mandatory payments too, as Analytics counts them (Tkinter lists them apart). "Delete all" is not offered while a filter is on, and its shortcut says to reset the filter first: it used to delete the whole ledger, not the rows shown.
 
+- Tags may share a color. The colors other tags have stand at the end of the color window with the names of those tags, and can be chosen like any other. A new tag still takes the first free color by itself, and the app no longer changes repeated colors on its own. Update every device: an earlier version replaces a repeated color of one of the tags, and the replacement syncs back. Only colors are affected.
+
 ### Removed
 
 - Removed the alpha TCP sync daemon from the Rust engine (`ledgera_engine_sync` crate root) and its Python exports `sync_start_daemon`, `sync_stop_daemon`, `sync_status`, `sync_discover_peers` and `sync_push_once` from `ledgera_core`. It accepted unauthenticated JSON over TCP and the Tkinter app never started it; without the exports the Python bridge reports sync as unavailable and the status bar shows "Sync: off". P2P sync for the Kotlin client is unchanged.
@@ -214,7 +216,7 @@ This project adheres to Semantic Versioning.
 - Editing an operation: "Save" did nothing after a color was chosen for a new tag. In an operation that already had a tag the color window offered the taken colors as free ones, and the engine refused them; on Android the reason was hidden under the form. The window now knows the colors of all tags, and the form shows why it was not saved.
 - Tags: with two new tags in one operation, the first one no longer takes the color chosen for the second.
 - Android: the window with a new recovery key, "Join a group" and "Auto-payments are waiting" keep their buttons above the on-screen keyboard. On a phone the date of an auto-payment has a line of its own; next to the amount only its year was visible.
-- Tag color: the window opens on the colors that can be chosen. New tags take colors in palette order and a taken one cannot be pressed, so with 15 tags or more every color in sight did nothing, without a word. Taken colors now come last, faded and explained. The color button also works after the comma that follows a tag, and without a tag it no longer looks as if it could be pressed.
+- Tag color: the window opens on the colors that can be chosen. New tags take colors in palette order and a taken one cannot be pressed, so with 15 tags or more every color in sight did nothing, without a word. Taken colors now come last. The color button also works after the comma that follows a tag, and without a tag it no longer looks as if it could be pressed.
 - "Source code" in About no longer closes the app on a device without a browser.
 - A platform that leaves out a file, clipboard or settings action of the shared screens no longer compiles; such an action used to do nothing without a word.
 - Android: "Copy" and "Save to file" of a recovery key work; they did nothing. When either fails, the window of the key says so.

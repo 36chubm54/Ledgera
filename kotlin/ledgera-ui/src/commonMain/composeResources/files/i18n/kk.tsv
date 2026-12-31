@@ -600,7 +600,7 @@ Switch to {section}	Өту: {section}
 System	Жүйелік
 Tag	Тег
 Tag breakdown	Тегтер бойынша бөлу
-Faded colors belong to other tags	Бозғылт түстер басқа тегтерге берілген
+Other tags already have these	Басқа тегтерде бар
 Tag color	Тег түсі
 Tags	Тегтер
 Tags, comma-separated	Тегтерді үтірмен бөліңіз
@@ -1480,7 +1480,6 @@ Distribution percentage precision is invalid	Пайызда үтірден ке�
 Asset name is required	Активтің атауын енгізіңіз
 Goal title and positive target amount are required	Мақсаттың атауын және нөлден үлкен соманы енгізіңіз
 Tag name must not be empty	Тегтің атауын енгізіңіз
-Tag color {hidden} is already assigned to {name}	Бұл түсті «{name}» тегі алған
 Note cannot be a transfer commission marker; commissions are created with the transfer	Мұндай сипаттаманы аударым комиссиялары пайдаланады: басқасын енгізіңіз
 Transfer commission date, wallet, type, category, and marker note are controlled by the transfer	Комиссия өз аударымымен бірге өзгертіледі
 Transfer commission must be deleted with its transfer	Комиссия өз аударымымен бірге жойылады
