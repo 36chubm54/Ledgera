@@ -216,6 +216,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync: a device whose Ledgera is too old for the ledger of a group (goals with chosen wallets or assets) is refused before the load, with a request to update. It used to stop half way and say that the connection broke. Builds before this one do not say what they read, so all of them are asked to update when they join such a group.
+- Sync: a long exchange shows how many changes are left, and its device no longer reads "Offline" meanwhile.
 - Sync: after the other device cancels its first load, this one no longer keeps saying "Connected to" it.
 - Android: the keyboard closes when a group is joined by address and code. It stayed open over the Sync page.
 - Sync: a deletion of many operations by another device took several times longer than loading them.

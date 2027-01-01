@@ -136,6 +136,18 @@ class TapPairingTest {
         assertEquals(1, engine.starts)
     }
 
+    /** By code it would not read the ledger either. */
+    @Test
+    fun aDeviceThatCannotReadThisLedgerIsToBeUpdated() {
+        val vm = searching()
+        engine.look = engine.look.copy(want = SyncAskWant.GIVE)
+        engine.startAskError = SyncException(SyncErrorCode.PEER_OUTDATED)
+        vm.connect(laptop)
+        val failed = assertIs<OutgoingAsk.Failed>(vm.pairing.value.outgoing)
+        assertEquals(syncErrorText(SyncErrorCode.PEER_OUTDATED), failed.reason)
+        assertNull(failed.byCode)
+    }
+
     @Test
     fun anEmptyDeviceTakesTheLedgerWithOneTap() {
         val vm = searching()
@@ -525,7 +537,9 @@ private class AskEngine : LocalSyncEngine {
     override suspend fun syncStatus(): SyncStatus? = if (running) status() else null
     override suspend fun lookAroundForSync() { lookedAround++ }
     override suspend fun lookBeforeAsking(address: String): SyncAskLook = lookError?.let { throw it } ?: look
+    var startAskError: Throwable? = null
     override suspend fun askToPair(want: SyncAskWant): SyncAskStarted {
+        startAskError?.let { throw it }
         askGate?.await()
         asked = want
         return SyncAskStarted("482 913", 60)

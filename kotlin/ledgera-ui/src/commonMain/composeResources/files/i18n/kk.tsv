@@ -832,6 +832,7 @@ Initial setup can only run before user data exists	Бастапқы баптау
 Initial setup is unavailable	Бастапқы баптау қолжетімсіз
 Sync automatically	Автоматты синхрондау
 Syncing…	Синхрондау…
+Syncing… Changes left: {count}	Синхрондау… Қалған өзгерістер: {count}
 Not synced yet	Әлі синхрондалмаған
 Synced just now	Жаңа ғана синхрондалды
 Synced {minutes} min ago	{minutes} мин бұрын синхрондалды

@@ -52,6 +52,16 @@ pub struct Side {
     /// The group has other devices.
     #[serde(default)]
     pub peers: bool,
+    /// The payload version its build reads, and the one its ledger needs (see
+    /// [`super::schema::PAYLOAD_VERSION`]).
+    #[serde(default = "first_version")]
+    pub reads: i64,
+    #[serde(default = "first_version")]
+    pub needs: i64,
+}
+
+fn first_version() -> i64 {
+    1
 }
 
 impl Side {
@@ -320,6 +330,16 @@ mod tests {
         let grouped = side(false, Some("a"), &[], true);
         assert_eq!(grouped.plan(&empty), Some(Want::Give));
         assert_eq!(empty.plan(&grouped), Some(Want::Take));
+    }
+
+    #[test]
+    fn a_build_that_does_not_say_what_it_reads_is_an_old_one() {
+        let mut told = serde_json::to_value(side(true, None, &[], false)).unwrap();
+        for field in ["reads", "needs"] {
+            told.as_object_mut().unwrap().remove(field);
+        }
+        let old: Side = serde_json::from_value(told).unwrap();
+        assert_eq!((old.reads, old.needs), (1, 1));
     }
 
     #[test]

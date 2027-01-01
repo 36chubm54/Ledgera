@@ -1923,6 +1923,37 @@ fn an_earlier_build_joins_and_gets_single_changes() {
 }
 
 #[test]
+fn an_earlier_build_does_not_join_a_ledger_it_cannot_read() {
+    use sha2::{Digest, Sha256};
+    let relay = Relay::start();
+    let (path_a, a, _, _b) = grouped_and_new("format");
+    Connection::open(&path_a)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO goals (title, target_amount_minor, currency, created_at)
+                 VALUES ('Car', 1000, 'KZT', '2026-12-01');
+             INSERT INTO goal_sources (goal_id, wallet_id) SELECT id, 1 FROM goals;",
+        )
+        .unwrap();
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let old = relay.aside();
+    let account = old.account().unwrap().account_id;
+    let salt = &Sha256::digest(format!("ledgera-relay-pair\0{account}").as_bytes())[..16];
+    let key = crypto::pairing_key(&cloud_a.open_pairing().unwrap().code, salt, true).unwrap();
+    let request = serde_json::json!({
+        "t": "pair-request",
+        "name": "Old",
+        "ledgers": true,
+        "packed": true,
+        "proof": crypto::pairing_proof_tls(&key, "dev-aside", "ledgera-relay", &account),
+    });
+    old.send_message("*", &request.to_string()).unwrap();
+    wait_for("the refusal", || {
+        cloud_a.status().last_error.is_some_and(|error| error.code == ErrorCode::Insecure)
+    });
+}
+
+#[test]
 fn a_cancelled_load_leaves_everything_as_it_was() {
     for replace in [false, true] {
         let relay = Relay::start();

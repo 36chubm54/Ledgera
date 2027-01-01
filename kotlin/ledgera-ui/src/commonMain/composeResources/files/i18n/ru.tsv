@@ -832,6 +832,7 @@ Initial setup can only run before user data exists	Начальную настр
 Initial setup is unavailable	Начальная настройка недоступна
 Sync automatically	Синхронизировать автоматически
 Syncing…	Синхронизация…
+Syncing… Changes left: {count}	Синхронизация… Осталось изменений: {count}
 Not synced yet	Ещё не синхронизировано
 Synced just now	Синхронизировано только что
 Synced {minutes} min ago	Синхронизировано {minutes} мин назад

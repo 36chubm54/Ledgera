@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt;
 
+use crate::p2p::schema::PAYLOAD_VERSION;
+
 /// Why an exchange, a pairing or a sign-in failed. Devices name it to each
 /// other in snake case next to the text (`{"error": …, "code": …}`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -151,6 +153,9 @@ impl SyncError {
             _ if answer.get("ledger").and_then(Value::as_str) == Some("other") => {
                 ErrorCode::OtherLedger
             }
+            _ if answer.get("needs").and_then(Value::as_i64) > Some(PAYLOAD_VERSION) => {
+                ErrorCode::UpdateApp
+            }
             ErrorCode::Stopped => ErrorCode::PeerStopping,
             ErrorCode::NotPaired => ErrorCode::PeerLeft,
             ErrorCode::UpdateApp => ErrorCode::PeerOutdated,
@@ -172,6 +177,14 @@ impl SyncError {
         };
         code.because(format!("{request} -> {status}: {text}"))
     }
+}
+
+/// This ledger has something the build of the asking device does not read. An
+/// older one knows no better words for it than these, which ask to update both
+/// devices; `needs` tells the others that they are the ones to update.
+pub(crate) fn needs_newer_build(needs: i64) -> Value {
+    json!({"error": "this ledger needs a newer Ledgera: update it on both devices",
+        "code": ErrorCode::Insecure, "needs": needs})
 }
 
 /// A device that has another ledger open cannot answer, and nothing is wrong
@@ -238,6 +251,15 @@ mod tests {
         // A code of a newer build.
         answer["code"] = json!("invented_later");
         assert_eq!(said(500, &answer), ErrorCode::Other);
+    }
+
+    #[test]
+    fn a_ledger_of_a_newer_format_asks_for_an_update_here() {
+        let mut answer = needs_newer_build(PAYLOAD_VERSION + 1);
+        assert_eq!(said(409, &answer), ErrorCode::UpdateApp);
+        // A build from before `needs` reads only the code.
+        answer.as_object_mut().unwrap().remove("needs");
+        assert_eq!(said(409, &answer), ErrorCode::Insecure);
     }
 
     #[test]

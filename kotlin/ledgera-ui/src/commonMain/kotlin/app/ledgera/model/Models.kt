@@ -1189,6 +1189,8 @@ data class SyncStatus(
     val autoSync: Boolean = true,
     /** An exchange with a peer is running right now. */
     val syncing: Boolean = false,
+    /** Changes the other device still has for this one in that exchange; 0 = unknown. */
+    val syncingLeft: Long = 0,
     /** Unix time (s) of the last successful exchange; 0 = none yet. */
     val lastSyncSeconds: Long = 0,
     /** Received changes not applied yet: they wait for data they refer to, or for a clock to catch up. */

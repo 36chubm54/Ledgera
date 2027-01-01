@@ -6,6 +6,7 @@ import app.ledgera.model.SyncAskProgress
 import app.ledgera.model.SyncAskWant
 import app.ledgera.model.SyncAsked
 import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
@@ -145,8 +146,15 @@ internal class TapPairing(
         if (!device.asks) return outgoing(outdated(device))
         val own = ++round
         outgoing(OutgoingAsk.Connecting(device.name))
-        attempt(own, device) {
-            val look = engine.lookBeforeAsking(device.address)
+        attempt(own) {
+            val look = try {
+                engine.lookBeforeAsking(device.address)
+            } catch (error: SyncException) {
+                // Later the same reason means a ledger that build cannot read, by code either.
+                if (error.code != SyncErrorCode.PEER_OUTDATED) throw error
+                if (own == round) outgoing(outdated(device))
+                return@attempt
+            }
             if (own != round) return@attempt
             val want = look.want
             if (want == null || (want != SyncAskWant.GIVE && look.leaves.isNotEmpty())) {
@@ -321,17 +329,14 @@ internal class TapPairing(
         }
     }
 
-    private fun attempt(own: Int, device: SyncNearbyDevice? = null, block: suspend () -> Unit) = launch {
+    private fun attempt(own: Int, block: suspend () -> Unit) = launch {
         val name = state.value.outgoing?.name.orEmpty()
         try {
             block()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            if (own == round) {
-                val old = device?.takeIf { syncErrorCode(error) == SyncErrorCode.PEER_OUTDATED }
-                outgoing(old?.let(::outdated) ?: OutgoingAsk.Failed(name, reason(error)))
-            }
+            if (own == round) outgoing(OutgoingAsk.Failed(name, reason(error)))
         }
     }
 

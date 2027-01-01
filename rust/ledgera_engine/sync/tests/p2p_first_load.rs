@@ -6,8 +6,10 @@ use ledgera_engine_sync::p2p::ask::Want;
 use ledgera_engine_sync::p2p::crypto::{GroupKeys, b64d};
 use ledgera_engine_sync::p2p::transport::{self, PeerClient, PushAnswer, PushPage};
 use ledgera_engine_sync::ErrorCode;
+use ledgera_engine_sync::p2p::{Reach, http, tls};
 use ledgera_engine_sync::p2p::{AskProgress, P2pConfig, P2pService, SyncEngine};
 use rusqlite::Connection;
+use serde_json::json;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
@@ -615,4 +617,102 @@ fn entries_arrive_after_a_stop(attempt: usize) -> bool {
         ["after", "before 1", "before 2"]
     );
     true
+}
+
+fn posted(address: &str, target: &str, body: &serde_json::Value) -> (u16, serde_json::Value) {
+    let response = http::send_tls(
+        address,
+        "POST",
+        target,
+        &[],
+        body.to_string().as_bytes(),
+        Duration::from_secs(5),
+        &tls::Dial::new(None),
+    )
+    .unwrap();
+    (response.status, serde_json::from_slice(&response.body).unwrap())
+}
+
+/// It would load half of the ledger, find what it cannot read and say that
+/// the connection broke.
+#[test]
+fn an_old_build_is_refused_before_the_load_of_a_ledger_it_cannot_read() {
+    let (mine, theirs) = (ledger("format-a"), full_ledger("format-b"));
+    let laptop = service(&theirs, "Laptop");
+    let address = format!("127.0.0.1:{}", laptop.port());
+    let code = laptop.open_pairing().unwrap().code;
+    let pair = json!({"device_id": "old", "name": "Old", "proof": "x", "cert": "y", "ledgers": true});
+    let side = json!({"device_id": "old", "name": "Old", "entries": false,
+        "base_currency": null, "group": null, "key": null});
+    let ask = |want: &str| json!({"from": side, "want": want, "cert": "y", "commit": "c"});
+
+    // Nothing in the ledger that it does not know: only the proof is wrong.
+    assert_eq!(posted(&address, "/v1/pair", &pair).0, 403);
+    assert_eq!(posted(&address, "/v1/ask", &ask("take")).0, 200);
+
+    Connection::open(&theirs)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO goals (title, target_amount_minor, currency, created_at)
+                 VALUES ('Car', 1000, 'KZT', '2026-12-01');
+             INSERT INTO goal_sources (goal_id, wallet_id) SELECT id, 1 FROM goals;",
+        )
+        .unwrap();
+    // More often than a code may be guessed: a refusal spends no attempt.
+    for _ in 0..8 {
+        let (status, answer) = posted(&address, "/v1/pair", &pair);
+        assert_eq!((status, &answer["code"], &answer["needs"]), (409, &json!("insecure"), &json!(2)));
+    }
+    for want in ["take", "merge"] {
+        let (status, answer) = posted(&address, "/v1/ask", &ask(want));
+        assert_eq!((status, &answer["code"]), (409, &json!("insecure")));
+    }
+    assert!(laptop.asked().unwrap().is_none());
+    assert!(laptop.peers().unwrap().is_empty());
+    // Its own ledger it may still give.
+    assert_eq!(posted(&address, "/v1/ask", &ask("give")).0, 200);
+
+    let phone = service(&mine, "Phone");
+    assert!(!phone.join(&address, &code).unwrap().unfinished);
+    assert_eq!((count(&mine, "tags"), count(&mine, "goal_sources")), (TAGS, 1));
+}
+
+/// An exchange of minutes said "Syncing…" next to "Offline", and nothing of
+/// how far it was.
+#[test]
+fn a_long_exchange_shows_its_device_online_and_what_is_left() {
+    let (mine, theirs) = (ledger("long-a"), full_ledger("long-b"));
+    let laptop = service(&theirs, "Laptop");
+    let address = format!("127.0.0.1:{}", laptop.port());
+    let phone = service(&mine, "Phone");
+    let key = phone.join(&address, &laptop.open_pairing().unwrap().code).unwrap().group_key;
+    phone.stop();
+    drop(phone);
+    Connection::open(&theirs).unwrap().execute_batch("UPDATE tags SET color = '#445566'").unwrap();
+
+    // Started again, it has not heard of the other device yet.
+    let phone = P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        group_key: Some(key),
+        auto_sync: false,
+        ..P2pConfig::new(&mine, "Phone")
+    })
+    .unwrap();
+    assert_eq!(phone.peers().unwrap()[0].reach, Reach::Offline);
+    let (left, reach) = thread::scope(|scope| {
+        let work = scope.spawn(|| phone.sync_with(laptop.device_id(), &address).unwrap());
+        let mut seen = (0, Reach::Offline);
+        while !work.is_finished() {
+            let left = phone.status().syncing_left;
+            if left > seen.0 {
+                seen = (left, phone.peers().unwrap()[0].reach);
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        seen
+    });
+    assert!((1..TAGS as u64).contains(&left), "{left}");
+    assert_eq!(reach, Reach::Direct);
+    assert_eq!(phone.status().syncing_left, 0);
 }

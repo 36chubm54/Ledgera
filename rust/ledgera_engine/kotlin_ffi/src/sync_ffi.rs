@@ -41,6 +41,8 @@ pub struct SyncStatusDto {
     pub auto_sync: bool,
     /// An exchange with a peer is running right now.
     pub syncing: bool,
+    /// Changes a peer still has for this device in that exchange; 0 = unknown.
+    pub syncing_left: i64,
     /// Unix time (s) of the last successful exchange; 0 = none yet.
     pub last_sync_s: i64,
     /// The number of the ledger, empty for one from before profiles.
@@ -303,6 +305,7 @@ fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
         fingerprint: p2p::tls::short_fingerprint(&status.cert_fingerprint),
         auto_sync: status.auto_sync,
         syncing: status.syncing,
+        syncing_left: count(status.syncing_left),
         last_sync_s: status.last_sync_s,
         ledger: status.ledger,
         base_currency: status.base_currency,

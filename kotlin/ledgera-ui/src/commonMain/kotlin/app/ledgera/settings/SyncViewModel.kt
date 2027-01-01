@@ -131,6 +131,10 @@ data class SyncUiState(
 ) {
     /** Paired devices but no group key: secure storage lost it or did not give it back at launch. */
     val keyLost: Boolean get() = status != null && !inGroup && !entering && peers.isNotEmpty()
+
+    /** Nothing goes on until Ledgera is updated, here or on the other device. */
+    val needsUpdate: SyncErrorCode?
+        get() = status?.lastError?.takeIf { it == SyncErrorCode.UPDATE_APP || it == SyncErrorCode.PEER_OUTDATED }
 }
 
 /**

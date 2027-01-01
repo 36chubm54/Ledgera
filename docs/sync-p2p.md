@@ -279,6 +279,25 @@ spent. When an old ledger gets a number after all (`docs/sync-relay.md`, "Ledger
 group key: a device of the group that meets the number takes it, whichever of the two asked, and the
 `renumbered` mark in the `503` is signed with the group key.
 
+## Ledgers an older build cannot read
+
+A row goes out with the lowest payload version that tells all of it
+(`PAYLOAD_VERSION` in `schema.rs`), and a build that reads less pauses with
+"update". A device that enters a group would hit that in the middle of the
+first load, so it says what it reads before: `reads` in `POST /v1/pair`, in the
+side of `/v1/ask` and in the cloud's `pair-request`. A host whose ledger needs
+more (`SyncEngine::needs_version`) refuses with `409 insecure` and `needs`,
+before a pairing attempt is spent or a question is shown. `insecure` is the
+one answer builds without `needs` put as "update Ledgera on both devices";
+a newer one reads `needs` and asks for an update here. Through the cloud an
+older build can only be told `pair-reject` ("wrong code"), and the host's
+Account card asks to update.
+
+No `reads` counts as version 1. The first builds with `goal_sources`
+(3.0.224, Android 0.1.35) do not send it either: they are refused as well when
+they join such a group, though they could read it. Devices already in the
+group are not asked.
+
 ## A copied ledger file
 
 The app keeps an installation id in its user settings (not in the ledger)
