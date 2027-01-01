@@ -2,20 +2,19 @@
 //! changes directly through `changes_since` / `apply`, without the network.
 
 use ledgera_engine_storage::{
-    BudgetCreatePayload, budget_create, budget_delete, budget_update_limit,
-    distribution_create_item, distribution_create_subitem, distribution_update_item_pct,
-    GoalDraft, GoalMoney, delete_wallet, goal_add, goal_create, goal_delete, goal_set_completed, goal_update,
-    asset_activate, asset_add_snapshot, asset_create, asset_deactivate, asset_delete, asset_erase,
-    dashboard_payload, debt_create, debt_register_payment_validated, export_records_csv,
-    import_records_csv, DebtCreatePayload, DebtPaymentRequestPayload,
-    ledger_revision,
+    BudgetCreatePayload, DebtCreatePayload, DebtPaymentRequestPayload, GoalDraft, GoalMoney,
     MandatoryConfirmPayload, MandatorySkipPayload, MandatoryTemplateCreatePayload,
-    StandaloneRecordCreatePayload, TransferCreatePayload, WalletCreatePayload,
-    audit_run, create_standalone_record, create_transfer, create_wallet, delete_operations_selection,
-    export_full_backup_json, import_full_backup_json,
-    debt_delete_payment, delete_standalone_record, initialize_database, mandatory_confirm_payments,
-    mandatory_pending_payments, mandatory_skip_payments, mandatory_template_create,
-    mandatory_template_delete, normalize_tag_colors,
+    StandaloneRecordCreatePayload, TransferCreatePayload, TransferUpdatePayload,
+    WalletCreatePayload, asset_activate, asset_add_snapshot, asset_create, asset_deactivate,
+    asset_delete, asset_erase, audit_run, budget_create, budget_delete, budget_update_limit,
+    create_standalone_record, create_transfer, create_wallet, dashboard_payload, debt_create,
+    debt_delete, debt_delete_payment, debt_register_payment_validated, delete_operations_selection,
+    delete_standalone_record, delete_transfer, delete_wallet, distribution_create_item,
+    distribution_create_subitem, distribution_update_item_pct, export_full_backup_json,
+    export_records_csv, goal_add, goal_create, goal_delete, goal_set_completed, goal_update,
+    import_full_backup_json, import_records_csv, initialize_database, ledger_revision,
+    mandatory_confirm_payments, mandatory_pending_payments, mandatory_skip_payments,
+    mandatory_template_create, mandatory_template_delete, normalize_tag_colors, update_transfer,
 };
 use ledgera_engine_sync::p2p::SyncEngine;
 use rusqlite::{Connection, params_from_iter};
@@ -117,6 +116,7 @@ impl Device {
         self.engine
             .save_peer(&peer, None, Some(cursor), None)
             .unwrap();
+        self.engine.settle_waiting().unwrap();
         report
     }
 
@@ -454,7 +454,10 @@ fn marked(device: &Device, wallets: &[&str], assets: &[&str]) -> Option<GoalMone
             .map(|name| device.one(&format!("SELECT id FROM {table} WHERE name = '{name}'"))[0].parse().unwrap())
             .collect()
     };
-    GoalMoney::marked(ids("wallets", wallets), ids("assets", assets))
+    (!wallets.is_empty() || !assets.is_empty()).then(|| GoalMoney {
+        wallet_ids: ids("wallets", wallets),
+        asset_ids: ids("assets", assets),
+    })
 }
 
 fn draft<'a>(title: &'a str, money: Option<&'a GoalMoney>) -> GoalDraft<'a> {
@@ -1774,4 +1777,320 @@ fn a_backup_of_a_ledger_with_budgets_of_two_devices_restores() {
     export_full_backup_json(&a.path, &backup).unwrap();
     import_full_backup_json(&a.path, &backup).unwrap();
     assert_eq!(a.rows(budgets), both);
+}
+
+/// The device asks first, as in every exchange it begins.
+fn sync_asking(first: &Device, other: &Device) {
+    for _ in 0..3 {
+        first.pull_from(other);
+        other.pull_from(first);
+    }
+}
+
+fn assert_same_and_settled(a: &Device, b: &Device) {
+    assert_eq!(a.snapshot(), b.snapshot());
+    for device in [a, b] {
+        assert_eq!(device.engine.pending_count().unwrap(), 0);
+    }
+}
+
+/// The last operation with a tag is deleted on A, which drops the tag, while B adds one with it.
+#[test]
+fn an_operation_arrives_although_its_tag_is_deleted_here() {
+    for a_asks in [true, false] {
+        let (a, b) = pair("tag-deleted");
+        let card = add_wallet(&a, "Card");
+        let only = add_record(&a, card, "100", "Food", &["trip"]);
+        sync(&a, &b);
+        delete_standalone_record(&a.path, only).unwrap();
+        later();
+        add_record(&b, wallet_id(&b, "Card"), "777", "Taxi", &["trip"]);
+        if a_asks {
+            sync_asking(&a, &b);
+        } else {
+            sync_asking(&b, &a);
+        }
+        assert_eq!(a.rows("SELECT category FROM records"), [["Taxi"]]);
+        assert_same_and_settled(&a, &b);
+    }
+}
+
+/// The tag was deleted everywhere and made again, and its row comes after the operation.
+#[test]
+fn a_tag_made_again_is_not_lost_from_an_operation_on_an_earlier_page() {
+    let (a, b) = pair("tag-again");
+    let card = add_wallet(&a, "Card");
+    let only = add_record(&a, card, "100", "Food", &["trip"]);
+    sync(&a, &b);
+    delete_standalone_record(&a.path, only).unwrap();
+    sync(&a, &b);
+    later();
+    let card_b = wallet_id(&b, "Card");
+    add_record(&b, card_b, "777", "Taxi", &["trip"]);
+    b.engine.ingest().unwrap();
+    for _ in 0..4 {
+        add_record(&b, card_b, "5", "Bus", &[]);
+    }
+    b.engine.ingest().unwrap();
+    b.sql("UPDATE tags SET color = '#00897B' WHERE name = 'trip'", &[]);
+    b.engine.ingest().unwrap();
+    sync_asking(&a, &b);
+    assert_eq!(a.rows("SELECT record_id FROM record_tags").len(), 1);
+    assert_same_and_settled(&a, &b);
+}
+
+/// A debt is deleted on A, where its operations stay, while B pays a part of it.
+#[test]
+fn a_payment_arrives_although_its_debt_is_deleted_here() {
+    let (a, b) = pair("debt-deleted");
+    let wallet_id_a = add_wallet(&a, "Card");
+    debt_create(
+        &a.path,
+        &DebtCreatePayload {
+            kind: "debt".into(),
+            contact_name: "Bob".into(),
+            wallet_id: wallet_id_a,
+            amount: "1000".into(),
+            currency: "KZT".into(),
+            created_at: "2026-12-01".into(),
+            note: String::new(),
+        },
+    )
+    .unwrap();
+    sync(&a, &b);
+    let debt = |device: &Device| {
+        device.one("SELECT id FROM debts")[0]
+            .parse::<i64>()
+            .unwrap()
+    };
+    debt_delete(&a.path, debt(&a)).unwrap();
+    later();
+    debt_register_payment_validated(
+        &b.path,
+        &DebtPaymentRequestPayload {
+            debt_id: debt(&b),
+            wallet_id: Some(wallet_id(&b, "Card")),
+            amount: "300".into(),
+            payment_date: "2026-12-05".into(),
+            note: String::new(),
+        },
+    )
+    .unwrap();
+    sync_asking(&a, &b);
+    assert_eq!(a.rows("SELECT id FROM records").len(), 2);
+    assert_same_and_settled(&a, &b);
+}
+
+#[test]
+fn an_unsent_tagged_operation_arrives_after_a_restore_here() {
+    let (a, b) = pair("tag-restore");
+    let card = add_wallet(&a, "Card");
+    add_record(&a, card, "100", "Food", &["trip"]);
+    sync(&a, &b);
+    let backup = format!("{}.json", a.path);
+    export_full_backup_json(&a.path, &backup).unwrap();
+    add_record(&b, wallet_id(&b, "Card"), "777", "Taxi", &["trip"]);
+    later();
+    import_full_backup_json(&a.path, &backup).unwrap();
+    sync_asking(&a, &b);
+    assert_eq!(a.rows("SELECT id FROM records").len(), 2);
+    assert_same_and_settled(&a, &b);
+}
+
+fn add_transfer(device: &Device, commission: &str) -> i64 {
+    let (from, to) = (add_wallet(device, "Card"), add_wallet(device, "Cash"));
+    create_transfer(
+        &device.path,
+        &TransferCreatePayload {
+            from_wallet_id: from,
+            to_wallet_id: to,
+            date: "2026-12-03".to_owned(),
+            amount: "500".to_owned(),
+            currency: "KZT".to_owned(),
+            note: String::new(),
+            commission_amount: commission.to_owned(),
+            commission_currency: if commission.is_empty() {
+                String::new()
+            } else {
+                "KZT".to_owned()
+            },
+        },
+    )
+    .unwrap();
+    transfer_id(device)
+}
+
+fn transfer_id(device: &Device) -> i64 {
+    device.one("SELECT id FROM transfers")[0].parse().unwrap()
+}
+
+fn edit_transfer(device: &Device, amount: &str, date: &str) {
+    update_transfer(
+        &device.path,
+        transfer_id(device),
+        &TransferUpdatePayload {
+            from_wallet_id: wallet_id(device, "Card"),
+            to_wallet_id: wallet_id(device, "Cash"),
+            date: date.to_owned(),
+            amount: amount.to_owned(),
+            currency: "KZT".to_owned(),
+            note: String::new(),
+        },
+    )
+    .unwrap();
+}
+
+/// The transfer, both its operations and the commission say `amount` on `date`.
+fn assert_transfer(device: &Device, amount: &str, date: &str, operations: usize) {
+    assert_eq!(
+        device.rows("SELECT amount_original, amount_base_minor / 100, date FROM transfers"),
+        [[amount, amount, date]]
+    );
+    assert_eq!(
+        device.rows("SELECT type, amount_original, amount_base_minor / 100, date FROM records WHERE transfer_id IS NOT NULL"),
+        [["expense", amount, amount, date], ["income", amount, amount, date]]
+    );
+    assert_eq!(
+        device
+            .rows(&format!("SELECT id FROM records WHERE date = '{date}'"))
+            .len(),
+        operations
+    );
+    let broken: Vec<_> = audit_run(&device.path)
+        .unwrap()
+        .into_iter()
+        .filter(|finding| finding.severity == "error")
+        .collect();
+    assert!(broken.is_empty(), "{broken:?}");
+}
+
+/// Whichever line of the list is chosen, the transfer comes back whole.
+#[test]
+fn a_replaced_edit_of_a_transfer_comes_back_whole() {
+    for line in 0..4 {
+        let (a, b) = pair("transfer-restore");
+        add_transfer(&a, "10");
+        sync(&a, &b);
+        edit_transfer(&a, "900", "2026-12-05");
+        later();
+        edit_transfer(&b, "700", "2026-12-07");
+        sync(&a, &b);
+        let listed = a.engine.conflicts().unwrap();
+        assert_eq!(listed.len(), 4);
+        a.engine.restore_conflict(listed[line].id).unwrap();
+        assert!(a.engine.conflicts().unwrap().is_empty());
+        sync(&a, &b);
+        for device in [&a, &b] {
+            assert_transfer(device, "900", "2026-12-05", 3);
+        }
+        assert_same_and_settled(&a, &b);
+    }
+}
+
+/// The operations were merged (A changed the sum, B the day), only the transfer was replaced.
+#[test]
+fn a_transfer_replaced_alone_takes_its_merged_operations_along() {
+    let (a, b) = pair("transfer-merged");
+    add_transfer(&a, "10");
+    sync(&a, &b);
+    edit_transfer(&a, "900", "2026-12-03");
+    later();
+    edit_transfer(&b, "500", "2026-12-10");
+    sync(&a, &b);
+    let listed = a.engine.conflicts().unwrap();
+    assert_eq!(listed.len(), 1);
+    a.engine.restore_conflict(listed[0].id).unwrap();
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert_transfer(device, "900", "2026-12-03", 3);
+    }
+}
+
+#[test]
+fn an_edit_of_a_transfer_deleted_elsewhere_comes_back_whole() {
+    for all in [false, true] {
+        let (a, b) = pair("transfer-deleted");
+        add_transfer(&a, "");
+        sync(&a, &b);
+        edit_transfer(&a, "900", "2026-12-03");
+        later();
+        delete_transfer(&b.path, transfer_id(&b)).unwrap();
+        sync(&a, &b);
+        assert!(a.rows("SELECT id FROM records").is_empty());
+        let listed = a.engine.conflicts().unwrap();
+        assert_eq!(listed.len(), 3);
+        if all {
+            assert_eq!(a.engine.restore_all_conflicts().unwrap(), (3, 0));
+        } else {
+            let operation = listed
+                .iter()
+                .find(|edit| edit.table_name == "records")
+                .unwrap();
+            a.engine.restore_conflict(operation.id).unwrap();
+        }
+        assert_eq!(a.engine.conflict_count().unwrap(), 0);
+        sync(&a, &b);
+        for device in [&a, &b] {
+            assert_transfer(device, "900", "2026-12-03", 2);
+        }
+    }
+}
+
+/// Two edits in a row were replaced: the newest comes back, the older ones leave the list.
+#[test]
+fn all_replaced_edits_of_a_transfer_come_back_as_the_newest() {
+    let (a, b) = pair("transfer-restore-all");
+    add_transfer(&a, "");
+    sync(&a, &b);
+    for (mine, theirs) in [("900", "700"), ("950", "750")] {
+        edit_transfer(&a, mine, "2026-12-03");
+        later();
+        edit_transfer(&b, theirs, "2026-12-03");
+        sync(&a, &b);
+        // Further apart than the entries of one edit are.
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+    }
+    assert_eq!(a.engine.conflict_count().unwrap(), 6);
+    assert_eq!(a.engine.restore_all_conflicts().unwrap(), (3, 0));
+    assert_eq!(a.engine.conflict_count().unwrap(), 0);
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert_transfer(device, "950", "2026-12-03", 2);
+    }
+}
+
+/// "Merge" sets the main wallet of this ledger aside: a goal goes on counting the same money.
+#[test]
+fn the_mark_of_a_goal_follows_the_main_wallet_set_aside() {
+    let (a, b) = pair("goal-aside");
+    a.sql("UPDATE wallets SET initial_balance = 9000, initial_balance_minor = 900000 WHERE system = 1", &[]);
+    b.sql(
+        "UPDATE wallets SET initial_balance = 500, initial_balance_minor = 50000 WHERE system = 1",
+        &[],
+    );
+    let main: i64 = b.one("SELECT id FROM wallets WHERE system = 1")[0]
+        .parse()
+        .unwrap();
+    let money = GoalMoney {
+        wallet_ids: vec![main],
+        asset_ids: vec![],
+    };
+    let draft = GoalDraft {
+        title: "Trip",
+        target_amount: "1000",
+        currency: "KZT",
+        target_date: None,
+        note: "",
+        money: Some(&money),
+    };
+    goal_add(&b.path, &draft, "2026-12-01").unwrap();
+    assert!(b.engine.set_main_wallet_aside("Phone", None).unwrap());
+    b.engine.join_existing_group().unwrap();
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert_eq!(
+            dashboard_payload(&device.path).unwrap().goals[0].current_amount_minor,
+            50_000
+        );
+    }
 }

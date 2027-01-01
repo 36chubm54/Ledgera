@@ -1259,7 +1259,7 @@ pub struct GoalMoneyDto {
     pub asset_ids: Vec<i64>,
 }
 
-/// What a person writes about a goal. Nothing marked counts all the money in its currency.
+/// What a person writes about a goal.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct GoalRequestDto {
     pub title: String,
@@ -1267,8 +1267,8 @@ pub struct GoalRequestDto {
     pub currency: String,
     pub target_date: Option<String>,
     pub note: String,
-    pub wallet_ids: Vec<i64>,
-    pub asset_ids: Vec<i64>,
+    /// As in `GoalDto`: `None` counts all the money in its currency.
+    pub money: Option<GoalMoneyDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -1687,7 +1687,7 @@ impl LedgeraEngine {
             "{:04}-{:02}-{:02}",
             created_at.0, created_at.1, created_at.2
         );
-        let money = GoalMoney::marked(request.wallet_ids.clone(), request.asset_ids.clone());
+        let money = request.money.clone().map(goal_money);
         goal_add(&self.db_path, &goal_draft(&request, money.as_ref()), &created_at)
             .map(goal_to_dto)
             .map_err(storage_error)
@@ -1698,21 +1698,20 @@ impl LedgeraEngine {
         goal_id: i64,
         request: GoalRequestDto,
     ) -> Result<GoalDto, LedgeraEngineError> {
-        let money = GoalMoney::marked(request.wallet_ids.clone(), request.asset_ids.clone());
+        let money = request.money.clone().map(goal_money);
         goal_update(&self.db_path, goal_id, &goal_draft(&request, money.as_ref()))
             .map(goal_to_dto)
             .map_err(storage_error)
     }
 
-    /// What a goal in `currency` would count now with these wallets and assets marked.
+    /// What a goal in `currency` would count now with this money chosen.
     pub fn dashboard_goal_amount(
         &self,
         currency: String,
-        wallet_ids: Vec<i64>,
-        asset_ids: Vec<i64>,
+        money: Option<GoalMoneyDto>,
     ) -> Result<GoalAmountDto, LedgeraEngineError> {
         let currency = currency.trim().to_uppercase();
-        goal_amount(&self.db_path, &currency, GoalMoney::marked(wallet_ids, asset_ids).as_ref())
+        goal_amount(&self.db_path, &currency, money.map(goal_money).as_ref())
             .map(|counted| GoalAmountDto {
                 amount: minor_money(counted.amount_minor, &currency),
                 missing_rates: counted.missing_rates,
@@ -4189,6 +4188,13 @@ fn asset_to_dto(row: AssetPayload) -> AssetDto {
         created_at: row.created_at,
         note: row.note,
         current_snapshot_date: row.current_snapshot_date,
+    }
+}
+
+fn goal_money(money: GoalMoneyDto) -> GoalMoney {
+    GoalMoney {
+        wallet_ids: money.wallet_ids,
+        asset_ids: money.asset_ids,
     }
 }
 

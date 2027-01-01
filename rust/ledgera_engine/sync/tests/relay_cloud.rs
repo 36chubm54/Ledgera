@@ -2044,3 +2044,54 @@ fn a_load_that_breaks_off_goes_on_by_itself() {
     gate.held.store(false, SeqCst);
     wait_for("the rest", || many(&path_b) == 2500);
 }
+
+/// 30 of the 100 deletions end the first page the cloud hands on, 70 are on the next.
+#[test]
+fn the_copy_before_a_mass_deletion_through_the_cloud_has_every_operation() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("mass");
+    for _ in 0..100 {
+        add_record(&path_a, "Old");
+    }
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    let pairing = cloud_a.open_pairing().unwrap();
+    cloud_b.join(&pairing.code, false).unwrap();
+    wait_for("the ledger on B", || categories(&path_b).len() == 100);
+    let token = relay.sign_in(&a);
+    cloud_a.stop();
+    for _ in 0..170 {
+        add_record(&path_a, "New");
+    }
+    let conn = Connection::open(&path_a).unwrap();
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+    conn.execute("DELETE FROM records WHERE category = 'Old'", [])
+        .unwrap();
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &token).unwrap();
+    wait_for("the deletion on B", || {
+        let there = categories(&path_b);
+        there.len() == 170 && !there.contains(&"Old".to_owned())
+    });
+    let folder = std::path::Path::new(&path_b)
+        .parent()
+        .unwrap()
+        .join("backups");
+    let old: Vec<usize> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| {
+            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            let copy: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let records = copy["records"]
+                .as_array()
+                .or(copy["data"]["records"].as_array());
+            let records = records.unwrap();
+            records
+                .iter()
+                .filter(|record| record["category"] == "Old")
+                .count()
+        })
+        .collect();
+    cloud_a.stop();
+    cloud_b.stop();
+    assert!(old.contains(&100), "{old:?}");
+}

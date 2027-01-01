@@ -149,7 +149,7 @@ class DashboardViewModel(
     fun updateGoal(goalId: Long, request: GoalRequest) = mutate { engine.updateDashboardGoal(goalId, request.normalized()) }
 
     /** What the goal in the open form would count now; null when it cannot be told. */
-    suspend fun goalAmount(currency: String, money: GoalMoney): GoalAmount? =
+    suspend fun goalAmount(currency: String, money: GoalMoney?): GoalAmount? =
         try {
             engine.dashboardGoalAmount(currency, money)
         } catch (error: CancellationException) {

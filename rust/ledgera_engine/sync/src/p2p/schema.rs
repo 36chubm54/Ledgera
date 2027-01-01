@@ -42,9 +42,20 @@ pub struct ChildSpec {
     /// The payload version that brought the table. An older build leaves the
     /// table out of what it sends, which is no wish to empty it.
     pub since: i64,
-    /// A row that points at something deleted goes with it, instead of
-    /// keeping the parent waiting for what never comes back.
-    pub falls_with_target: bool,
+    pub target_deleted: TargetDeleted,
+}
+
+/// What a child row does when it points at something deleted here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetDeleted {
+    /// It keeps its parent waiting.
+    Waits,
+    /// It goes with the target, or the parent would wait for what never comes
+    /// back.
+    Goes,
+    /// The same, but only once the feed is read to its end: the same tag may
+    /// have been made again and be on a later page.
+    GoesAtEnd,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -73,6 +84,12 @@ pub struct TableSpec {
     /// Column -> referenced table; travels as the referenced row's uuid.
     pub fks: &'static [(&'static str, &'static str)],
     pub children: &'static [ChildSpec],
+    /// References of `fks` that become empty when their target is deleted, as
+    /// the ledger itself does on the device that deletes it. Like
+    /// [`TargetDeleted::GoesAtEnd`], at the end of a feed.
+    pub outlives: &'static [&'static str],
+    /// References whose deleted target takes the row with it, at that end too.
+    pub goes_with: &'static [&'static str],
     /// Columns whose values identify the same logical row on every device.
     pub natural_key: &'static [&'static str],
     /// The natural key applies only to rows matching this filter.
@@ -94,6 +111,8 @@ const fn table(name: &'static str) -> TableSpec {
         key: "id",
         fks: &[],
         children: &[],
+        outlives: &[],
+        goes_with: &[],
         natural_key: &[],
         natural_filter: &[],
         merge_duplicates: false,
@@ -126,7 +145,7 @@ pub static TABLES: &[TableSpec] = &[
             parent_key: "id",
             fks: &[("wallet_id", "wallets"), ("asset_id", "assets")],
             since: 2,
-            falls_with_target: true,
+            target_deleted: TargetDeleted::Goes,
         }],
         ..table("goals")
     },
@@ -152,7 +171,7 @@ pub static TABLES: &[TableSpec] = &[
             parent_key: "month",
             fks: &[],
             since: 1,
-            falls_with_target: false,
+            target_deleted: TargetDeleted::Waits,
         }],
         ..table("distribution_snapshots")
     },
@@ -172,8 +191,9 @@ pub static TABLES: &[TableSpec] = &[
             parent_key: "id",
             fks: &[("tag_id", "tags")],
             since: 1,
-            falls_with_target: false,
+            target_deleted: TargetDeleted::GoesAtEnd,
         }],
+        outlives: &["related_debt_id"],
         // Mandatory auto-payments are generated on every device: the same
         // template and date must end up as one record (the key matches the
         // storage's own "already generated" check).
@@ -184,6 +204,7 @@ pub static TABLES: &[TableSpec] = &[
     },
     TableSpec {
         fks: &[("debt_id", "debts"), ("record_id", "records")],
+        goes_with: &["debt_id"],
         ..table("debt_payments")
     },
     TableSpec {

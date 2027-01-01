@@ -15,10 +15,11 @@ use rusqlite::{Connection, OptionalExtension, Params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
+use ledgera_engine_core::convert_minor_units_by_rate_ratio;
 use ledgera_engine_storage::sync_metadata::{
     assign_new_device_id, column_names, derived_columns, ensure_sync_metadata, is_sync_column,
     sync_metadata_enabled,
@@ -30,7 +31,7 @@ use ledgera_engine_storage::{
 use super::P2pResult;
 use super::crypto;
 use super::hlc;
-use super::schema::{self, PAYLOAD_VERSION, TABLES, TableSpec};
+use super::schema::{self, PAYLOAD_VERSION, TABLES, TableSpec, TargetDeleted};
 use crate::{ErrorCode, SyncError};
 
 const ENGINE_DDL: &str = "
@@ -79,6 +80,127 @@ const NOW_SQL: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 const TRANSFER_MARKER: &str = "[transfer:";
 const TRANSFER_UUID_MARKER: &str = "[transfer-uuid:";
 const CONFLICT_RETENTION: &str = "-30 days";
+
+/// The listed replaced edits, for [`KeptEdit::from_row`].
+const KEPT_EDITS: &str = "SELECT id, table_name, uuid, lost_hlc, lost_payload
+     FROM sync_conflicts WHERE dismissed_at IS NULL";
+/// An edit of a transfer stamps its entries one after the other.
+const SAME_STEP_MS: i64 = 2000;
+
+/// An edit of this device that a later one from a peer replaced.
+struct KeptEdit {
+    id: i64,
+    table: String,
+    uuid: String,
+    hlc: String,
+    payload: Value,
+}
+
+impl KeptEdit {
+    fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        let payload: String = row.get(4)?;
+        Ok(Self {
+            id: row.get(0)?,
+            table: row.get(1)?,
+            uuid: row.get(2)?,
+            hlc: row.get(3)?,
+            payload: serde_json::from_str(&payload).unwrap_or(Value::Null),
+        })
+    }
+
+    fn same_step(&self, other: &Self) -> bool {
+        match (
+            hlc::Timestamp::parse(&self.hlc),
+            hlc::Timestamp::parse(&other.hlc),
+        ) {
+            (Ok(own), Ok(other)) => (own.millis - other.millis).abs() <= SAME_STEP_MS,
+            _ => false,
+        }
+    }
+}
+
+fn restore_deleted() -> SyncError {
+    ErrorCode::RestoreDeleted
+        .because("the replaced edit refers to an entry deleted since: it cannot be restored")
+}
+
+/// The transfer a payload is a part of: itself, one of its two operations or
+/// its commission.
+fn transfer_named_by(table: &str, uuid: &str, payload: &Value) -> Option<String> {
+    let fields = payload.get("fields");
+    let text = |column: &str| fields?.get(column)?.as_str();
+    match table {
+        "transfers" => Some(uuid.to_owned()),
+        "records" => text("transfer_id")
+            .or_else(|| {
+                text("note")?
+                    .strip_prefix(TRANSFER_UUID_MARKER)?
+                    .strip_suffix(']')
+            })
+            .map(str::to_owned),
+        _ => None,
+    }
+}
+
+/// Gives an operation of a transfer what the transfer says of it, as editing
+/// the transfer does. Returns which of the two sides it is; `None`: the
+/// commission.
+fn follow_transfer(operation: &mut Value, transfer: &Value) -> P2pResult<Option<String>> {
+    let broken = || SyncError::from("a replaced edit of a transfer cannot be read");
+    let from = transfer
+        .get("fields")
+        .and_then(Value::as_object)
+        .ok_or_else(broken)?;
+    let to = operation
+        .get_mut("fields")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(broken)?;
+    let side = if to.get("transfer_id").is_some_and(Value::is_string) {
+        let side = to.get("type").and_then(Value::as_str);
+        Some(side.ok_or_else(broken)?.to_owned())
+    } else {
+        None
+    };
+    let mut take = |column: &str, source: &str| {
+        if let Some(value) = from.get(source) {
+            to.insert(column.to_owned(), value.clone());
+        }
+    };
+    take("date", "date");
+    if side.as_deref() == Some("income") {
+        take("wallet_id", "to_wallet_id");
+    } else {
+        take("wallet_id", "from_wallet_id");
+    }
+    // The sides of a transfer between two currencies have sums of their own,
+    // which no edit changes.
+    if from.get("source_currency") != from.get("target_currency") {
+        return Ok(side);
+    }
+    take("rate_at_operation", "rate_at_operation");
+    take("rate_at_operation_text", "rate_at_operation_text");
+    if side.is_some() {
+        for column in [
+            "note",
+            "amount_original",
+            "amount_original_minor",
+            "currency",
+            "amount_base",
+            "amount_base_minor",
+        ] {
+            take(column, column);
+        }
+    } else if let (Some(minor), Some(rate)) = (
+        to.get("amount_original_minor").and_then(Value::as_i64),
+        from.get("rate_at_operation_text").and_then(Value::as_str),
+    ) {
+        // It keeps its amount; the base amount follows the rate of the day.
+        let base = convert_minor_units_by_rate_ratio(minor, rate, "1")?;
+        to.insert("amount_base_minor".to_owned(), Value::from(base));
+        to.insert("amount_base".to_owned(), Value::from(base as f64 / 100.0));
+    }
+    Ok(side)
+}
 
 /// How the stamp of a placeholder ends: it only moves a peer's cursor.
 pub(crate) const SKIP: &str = "-skip";
@@ -553,6 +675,8 @@ pub struct SyncEngine {
     child_columns: HashMap<&'static str, Vec<String>>,
     /// See [`SyncEngine::deletes_can_be_refused`].
     guarded: OnceCell<HashSet<String>>,
+    /// See [`SyncEngine::settle_waiting`].
+    settling: Cell<bool>,
 }
 
 static ATTACHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -642,6 +766,7 @@ impl SyncEngine {
             columns,
             child_columns,
             guarded: OnceCell::new(),
+            settling: Cell::new(false),
         };
         engine.read_asset_dates_once()?;
         engine.read_peers_once()?;
@@ -1157,6 +1282,14 @@ impl SyncEngine {
             .flat_map(|spec| spec.fks.iter().map(move |fk| (spec.name, *fk)))
             .filter(|(_, (_, parent))| *parent == "wallets")
             .map(|(table, (column, _))| (table, column))
+            .chain(
+                TABLES
+                    .iter()
+                    .flat_map(|spec| spec.children)
+                    .flat_map(|child| child.fks.iter().map(move |fk| (child.table, *fk)))
+                    .filter(|(_, (_, parent))| *parent == "wallets")
+                    .map(|(table, (column, _))| (table, column)),
+            )
             .collect();
         let mut used = balance;
         for (table, column) in &references {
@@ -1803,7 +1936,9 @@ impl SyncEngine {
     /// Before `changes` of `feed`, with `left` more to come, delete many
     /// operations here, as after a restore on another device: a copy of the
     /// ledger next to it. Without room for a copy the exchange goes on all the
-    /// same. `more`: this was not the last page.
+    /// same. `more`: this was not the last page. `left` is `None` when the
+    /// sender does not tell, as an older build through the cloud: then a page
+    /// that ends among deletions is taken for the beginning of many.
     ///
     /// One deletion over many pages makes one copy, before its first page. The
     /// next one makes another if anything was added or changed since, by this
@@ -1812,9 +1947,11 @@ impl SyncEngine {
         &self,
         feed: &str,
         changes: impl IntoIterator<Item = &'a Change>,
-        left: u64,
+        left: Option<u64>,
         more: bool,
     ) -> P2pResult<()> {
+        // The cloud hands on what it has, and the rest may still be on its way there.
+        let more = more || left.is_some_and(|left| left > 0);
         let copied = self.state_int(DELETION_COPY_LSEQ)?;
         let mut deleted = 0;
         let mut uncopied = false;
@@ -1839,7 +1976,8 @@ impl SyncEngine {
         }
         // A page that ends among deletions may hold only the first of them.
         if in_the_middle {
-            deleted += i64::try_from(left).unwrap_or(i64::MAX / 4);
+            let untold = if more { u64::MAX } else { 0 };
+            deleted += i64::try_from(left.unwrap_or(untold)).unwrap_or(i64::MAX / 4);
         }
         let now = hlc::wall_ms() / 1000;
         let began = (self.state_text(DELETION_FEED)?.as_deref() == Some(feed))
@@ -1976,6 +2114,30 @@ impl SyncEngine {
             advance_ledger_revision(&self.db_path);
         }
         Ok(report)
+    }
+
+    /// At the end of a feed: what still waits for something deleted here waits
+    /// in vain. It goes into the ledger without it, as the ledger of its author
+    /// has it once the deletion gets there: an operation keeps neither the
+    /// deleted tag nor the deleted debt, and a payment goes with its debt.
+    /// Returns what took effect, by table.
+    pub fn settle_waiting(&self) -> P2pResult<TableCounts> {
+        if self.pending_count()? == 0 {
+            return Ok(TableCounts::new());
+        }
+        self.settling.set(true);
+        let settled = self.in_tx(|this| {
+            let mut report = ApplyReport::default();
+            this.retry_pending(&mut report)?;
+            this.recompute_derived(true, true)?;
+            Ok(report.received_by_table)
+        });
+        self.settling.set(false);
+        let settled = settled?;
+        if !settled.is_empty() {
+            advance_ledger_revision(&self.db_path);
+        }
+        Ok(settled)
     }
 
     fn retry_pending(&self, report: &mut ApplyReport) -> P2pResult<()> {
@@ -2455,6 +2617,13 @@ impl SyncEngine {
                 Ok(local) => {
                     fields.insert((*column).to_owned(), local);
                 }
+                Err(_)
+                    if self.settling.get()
+                        && spec.outlives.contains(column)
+                        && self.is_deleted(&reference)? =>
+                {
+                    fields.insert((*column).to_owned(), Value::Null);
+                }
                 Err(waiting) => return Ok(Err(waiting)),
             }
         }
@@ -2496,7 +2665,10 @@ impl SyncEngine {
                         Ok(local) => {
                             item.insert((*column).to_owned(), local);
                         }
-                        Err(_) if child.falls_with_target && self.is_deleted(&reference)? => {
+                        Err(_)
+                            if self.lets_go(child.target_deleted)
+                                && self.is_deleted(&reference)? =>
+                        {
                             continue 'items;
                         }
                         Err(waiting) => return Ok(Err(waiting)),
@@ -2511,6 +2683,33 @@ impl SyncEngine {
         let known = &self.columns[spec.name];
         fields.retain(|column, _| known.contains(column));
         Ok(Ok((fields, children)))
+    }
+
+    fn lets_go(&self, target_deleted: TargetDeleted) -> bool {
+        match target_deleted {
+            TargetDeleted::Waits => false,
+            TargetDeleted::Goes => true,
+            TargetDeleted::GoesAtEnd => self.settling.get(),
+        }
+    }
+
+    /// Whether the row goes together with something deleted here.
+    fn gone_with_target(&self, spec: &TableSpec, change: &Change) -> P2pResult<bool> {
+        if !self.settling.get() {
+            return Ok(false);
+        }
+        let fields = change
+            .payload
+            .as_ref()
+            .and_then(|payload| payload.get("fields"));
+        for column in spec.goes_with {
+            if let Some(target) = fields.and_then(|fields| fields.get(column))
+                && self.is_deleted(target)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn find_duplicate(
@@ -2717,6 +2916,9 @@ impl SyncEngine {
         change: &Change,
         local: Option<Row>,
     ) -> P2pResult<Status> {
+        if self.gone_with_target(spec, change)? {
+            return Ok(Status::Skipped);
+        }
         let (fields, children) = match self.resolve_fields(spec, change)? {
             Ok(resolved) => resolved,
             Err(waiting) => return self.park(change, &waiting),
@@ -3530,51 +3732,150 @@ impl SyncEngine {
     /// stamp, so it wins on every device at the next exchange. Refused when
     /// the version refers to an entry that no longer exists here (a deleted
     /// wallet or category), because the ledger must stay consistent.
+    ///
+    /// A transfer is three entries or more, and the list may have any of them:
+    /// they come back together.
     pub fn restore_conflict(&self, id: i64) -> P2pResult<()> {
-        let (table, uuid, payload): (String, String, String) = self
-            .conn
-            .query_row(
-                "SELECT table_name, uuid, lost_payload FROM sync_conflicts
-                 WHERE id = ?1 AND dismissed_at IS NULL",
-                [id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()
-            .map_err(sql_err)?
-            .ok_or_else(|| {
-                ErrorCode::RestoreExpired.because("this replaced edit is no longer kept")
-            })?;
-        let spec = schema::spec(&table).ok_or_else(|| {
+        let kept = self.kept_edit(id)?.ok_or_else(|| {
             ErrorCode::RestoreExpired.because("this replaced edit is no longer kept")
         })?;
-        let mut payload: Value =
-            serde_json::from_str(&payload).map_err(|error| error.to_string())?;
-        if let Some(object) = payload.as_object_mut() {
-            object.insert("by".to_owned(), Value::String(self.device_id.clone()));
-        }
-        let uuid = self.resolve_alias(&uuid)?;
-        let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
-        let change = Change {
-            table,
-            uuid,
-            hlc: stamp,
-            deleted: false,
-            payload: Some(payload),
-            lseq: 0,
-            base: None,
-            changed: None,
-        };
-        if self.resolve_fields(spec, &change)?.is_err() {
-            return Err(ErrorCode::RestoreDeleted.because(
-                "the replaced edit refers to an entry deleted since: it cannot be restored",
-            ));
-        }
+        self.restore_kept(kept).map(|_| ())
+    }
+
+    /// A replaced edit while it is listed.
+    fn kept_edit(&self, id: i64) -> P2pResult<Option<KeptEdit>> {
+        self.conn
+            .query_row(
+                &format!("{KEPT_EDITS} AND id = ?1"),
+                [id],
+                KeptEdit::from_row,
+            )
+            .optional()
+            .map_err(sql_err)
+    }
+
+    /// Returns how many listed edits came back.
+    fn restore_kept(&self, kept: KeptEdit) -> P2pResult<usize> {
         self.ingest()?;
-        let report = self.apply(std::slice::from_ref(&change))?;
-        if report.applied + report.merged == 0 {
+        let (wanted, used) = match transfer_named_by(&kept.table, &kept.uuid, &kept.payload) {
+            Some(transfer) => self.whole_transfer(&transfer, kept)?,
+            None => (vec![(kept.table, kept.uuid, kept.payload)], vec![kept.id]),
+        };
+        let mut changes = Vec::with_capacity(wanted.len());
+        for (table, uuid, mut payload) in wanted {
+            let spec = schema::spec(&table).ok_or_else(|| {
+                ErrorCode::RestoreExpired.because("this replaced edit is no longer kept")
+            })?;
+            payload["by"] = Value::String(self.device_id.clone());
+            let change = Change {
+                table,
+                uuid: self.resolve_alias(&uuid)?,
+                hlc: hlc::tick(&self.conn, hlc::wall_ms())?,
+                deleted: false,
+                payload: Some(payload),
+                lseq: 0,
+                base: None,
+                changed: None,
+            };
+            // Its transfer comes back in the same step.
+            let mut alone = change.clone();
+            if let Some(payload) = &mut alone.payload
+                && transfer_named_by("records", "", payload).is_some()
+            {
+                payload["fields"]["transfer_id"] = Value::Null;
+                payload["fields"]["note"] = Value::from("");
+            }
+            if self.resolve_fields(spec, &alone)?.is_err() {
+                return Err(restore_deleted());
+            }
+            changes.push(change);
+        }
+        let report = self.apply(&changes)?;
+        if (report.applied + report.merged) < u32::try_from(changes.len()).unwrap_or(u32::MAX) {
             return Err("the replaced edit could not be restored".into());
         }
-        self.dismiss_conflict(id)
+        for id in &used {
+            self.dismiss_conflict(*id)?;
+        }
+        Ok(used.len())
+    }
+
+    /// The transfer and its operations as they were after the edit `kept`
+    /// belongs to, and the listed edits that were used. An operation that was
+    /// not replaced (only merged, or nobody else touched it) follows the
+    /// transfer, so that its sides never say different sums or days.
+    #[allow(clippy::type_complexity)]
+    fn whole_transfer(
+        &self,
+        transfer: &str,
+        kept: KeptEdit,
+    ) -> P2pResult<(Vec<(String, String, Value)>, Vec<i64>)> {
+        let mut edits: HashMap<String, KeptEdit> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(KEPT_EDITS).map_err(sql_err)?;
+            let listed = stmt
+                .query_map([], KeptEdit::from_row)
+                .map_err(sql_err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sql_err)?;
+            for edit in listed {
+                if edit.uuid != kept.uuid
+                    && edit.same_step(&kept)
+                    && transfer_named_by(&edit.table, &edit.uuid, &edit.payload).as_deref()
+                        == Some(transfer)
+                {
+                    edits.insert(edit.uuid.clone(), edit);
+                }
+            }
+        }
+        edits.insert(kept.uuid.clone(), kept);
+
+        let current = |table: &str, uuid: &str| -> P2pResult<Option<Value>> {
+            let spec = schema::spec(table).ok_or("unknown table")?;
+            self.row_by_uuid(spec, uuid)?
+                .map(|row| self.encode(spec, &row))
+                .transpose()
+        };
+        let main = match edits.get(transfer) {
+            Some(edit) => edit.payload.clone(),
+            None => current("transfers", transfer)?.ok_or_else(restore_deleted)?,
+        };
+        let here: Vec<String> = self
+            .conn
+            .prepare(
+                "SELECT r.uuid FROM records r JOIN transfers t
+                     ON r.transfer_id = t.id OR r.note = ?2 || t.id || ']'
+                 WHERE t.uuid = ?1",
+            )
+            .map_err(sql_err)?
+            .query_map([transfer, TRANSFER_MARKER], |row| row.get(0))
+            .map_err(sql_err)?
+            .collect::<Result<_, _>>()
+            .map_err(sql_err)?;
+        let mut operations: BTreeMap<String, Value> = BTreeMap::new();
+        for uuid in here {
+            if let Some(payload) = current("records", &uuid)? {
+                operations.insert(uuid, payload);
+            }
+        }
+        for edit in edits.values().filter(|edit| edit.table == "records") {
+            operations.insert(edit.uuid.clone(), edit.payload.clone());
+        }
+        let mut sides = HashSet::new();
+        for operation in operations.values_mut() {
+            sides.extend(follow_transfer(operation, &main)?);
+        }
+        if sides.len() != 2 {
+            return Err(restore_deleted());
+        }
+        let used = edits.values().map(|edit| edit.id).collect();
+        let mut wanted = vec![("transfers".to_owned(), transfer.to_owned(), main)];
+        wanted.extend(
+            operations
+                .into_iter()
+                .map(|(uuid, payload)| ("records".to_owned(), uuid, payload)),
+        );
+        Ok((wanted, used))
     }
 
     /// Replaced edits still listed (the list itself shows the newest 100).
@@ -3624,8 +3925,12 @@ impl SyncEngine {
                 self.dismiss_conflict(id)?;
                 continue;
             }
-            match self.restore_conflict(id) {
-                Ok(()) => restored += 1,
+            // It came back with the transfer it is a part of.
+            let Some(kept) = self.kept_edit(id)? else {
+                continue;
+            };
+            match self.restore_kept(kept) {
+                Ok(edits) => restored += edits,
                 Err(_) => failed += 1,
             }
         }

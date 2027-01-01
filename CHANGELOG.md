@@ -216,6 +216,12 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync: an operation whose tag or debt was deleted on this device no longer stays "not applied yet" forever. It comes without the tag or the debt, and both devices show the same.
+- Sync: "Restore mine" on one line of a transfer brings the whole transfer back, with both its operations and the commission. Before, the transfer and its operations could show different sums.
+- Sync: after "Merge" a goal that counted the main wallet goes on counting the wallet with its money, not the main wallet of the other ledger.
+- Dashboard: editing a goal whose marked wallets or assets were deleted no longer makes it count all the money in its currency. The form says that they are gone.
+- Sync: when taking a ledger from another device fails half way, the entries of this device come back. Before, the ledger could stay empty.
+- Sync through the cloud: the copy made before another device deletes many operations has all of them. The first ones could be missing. Both devices need this version.
 - Currencies: of a rate entered by hand and a fetched one, the one with the newer date counts; on the same date the one entered by hand. One old rate entered by hand used to replace every later fetched rate of its currency, in new operations, payments and balances. Amounts already stored do not change.
 - Debts: deleting a payment of an overpaid debt says that its operation stays in the journal and in the wallet balance unless it is deleted too.
 - "No currency rate for USD on …" shows the date in the format of the region.

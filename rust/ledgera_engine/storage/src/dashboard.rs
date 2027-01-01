@@ -91,13 +91,6 @@ pub struct GoalMoney {
     pub asset_ids: Vec<i64>,
 }
 
-impl GoalMoney {
-    /// What a person marked; nothing marked means that nothing was chosen.
-    pub fn marked(wallet_ids: Vec<i64>, asset_ids: Vec<i64>) -> Option<Self> {
-        (!wallet_ids.is_empty() || !asset_ids.is_empty()).then_some(Self { wallet_ids, asset_ids })
-    }
-}
-
 /// What a person writes about a goal.
 #[derive(Debug, Clone, Copy)]
 pub struct GoalDraft<'a> {
@@ -1193,6 +1186,13 @@ mod tests {
         crate::delete_wallet(&db_path, empty).unwrap();
         asset_erase(&db_path, fund).unwrap();
         assert_eq!((goal().current_amount_minor, goal().money), (0, Some(GoalMoney::default())));
+        // Nor when it is edited afterwards.
+        let nothing = GoalMoney::default();
+        goal_update(&db_path, id, &draft(Some(&nothing))).unwrap();
+        assert_eq!(
+            (goal().current_amount_minor, goal().money),
+            (0, Some(GoalMoney::default()))
+        );
 
         goal_update(&db_path, id, &draft(None)).unwrap();
         assert_eq!((goal().current_amount_minor, goal().money), (100_000, None));

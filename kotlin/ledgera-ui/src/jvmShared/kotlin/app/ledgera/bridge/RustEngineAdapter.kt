@@ -464,8 +464,8 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     override suspend fun updateDashboardGoal(goalId: Long, request: GoalRequest): DashboardGoal = onEngine {
         engine.dashboardUpdateGoal(goalId, request.toNative()).let(::toDashboardGoal)
     }
-    override suspend fun dashboardGoalAmount(currency: String, money: GoalMoney): GoalAmount = onEngine {
-        engine.dashboardGoalAmount(currency, money.walletIds, money.assetIds).let { GoalAmount(it.amount.toMoney(), it.missingRates) }
+    override suspend fun dashboardGoalAmount(currency: String, money: GoalMoney?): GoalAmount = onEngine {
+        engine.dashboardGoalAmount(currency, money?.toNative()).let { GoalAmount(it.amount.toMoney(), it.missingRates) }
     }
     override suspend fun setDashboardGoalCompleted(goalId: Long, completed: Boolean) = onEngine { engine.dashboardSetGoalCompleted(goalId, completed) }
     override suspend fun deleteDashboardGoal(goalId: Long) = onEngine { engine.dashboardDeleteGoal(goalId) }
@@ -1805,9 +1805,10 @@ private fun GoalRequest.toNative() = app.ledgera.engine.GoalRequestDto(
     currency = currency,
     targetDate = targetDate,
     note = note,
-    walletIds = money.walletIds,
-    assetIds = money.assetIds,
+    money = money?.toNative(),
 )
+
+private fun GoalMoney.toNative() = app.ledgera.engine.GoalMoneyDto(walletIds, assetIds)
 
 private fun ReportFilters.toNative() = NativeReportFiltersDto(
     walletId = walletId,

@@ -195,8 +195,8 @@ internal class FakeDashboardEngine(
         return goal(goalId, request).also { updated -> goals.replaceAll { if (it.id == goalId) updated else it } }
     }
 
-    override suspend fun dashboardGoalAmount(currency: String, money: GoalMoney): GoalAmount =
-        GoalAmount(money("${money.walletIds.size + 10 * money.assetIds.size}.00", currency))
+    override suspend fun dashboardGoalAmount(currency: String, money: GoalMoney?): GoalAmount =
+        GoalAmount(money("${money?.walletIds.orEmpty().size + 10 * money?.assetIds.orEmpty().size}.00", currency))
 
     private fun goal(id: Long, request: GoalRequest) = DashboardGoal(
         id = id,
@@ -208,7 +208,7 @@ internal class FakeDashboardEngine(
         createdAt = "2026-01-01",
         note = request.note,
         currentAmount = money("0.00", request.currency),
-        money = request.money.takeIf { it.walletIds.isNotEmpty() || it.assetIds.isNotEmpty() },
+        money = request.money,
     )
 }
 

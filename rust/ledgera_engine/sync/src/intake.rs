@@ -131,6 +131,12 @@ pub(crate) trait Delivery: Place + Permit {
     }
 }
 
+fn add_counts(to: &mut TableCounts, counts: TableCounts) {
+    for (table, count) in counts {
+        *to.entry(table).or_default() += count;
+    }
+}
+
 /// Puts one page into the ledger and moves the place with it. Returns the
 /// changes that took effect, by table.
 pub(crate) fn accept(
@@ -145,17 +151,15 @@ pub(crate) fn accept(
     )?;
     engine.ingest()?;
     let quiet = place.quiet(engine)?;
-    let received = if page.changes.is_empty() {
+    let mut received = if page.changes.is_empty() {
         TableCounts::new()
     } else {
-        engine.keep_before_deletion(
-            place.feed(),
-            &page.changes,
-            page.left.unwrap_or(0),
-            page.more,
-        )?;
+        engine.keep_before_deletion(place.feed(), &page.changes, page.left, page.more)?;
         engine.apply(&page.changes)?.received_by_table
     };
+    if !page.more {
+        add_counts(&mut received, engine.settle_waiting()?);
+    }
     let through = page.next.max(place.through(engine)?);
     place.moved(engine, held, through, quiet)?;
     if engine.has_lost(&page.changes)? {
@@ -176,10 +180,11 @@ pub(crate) fn accept_load(
     engine.ingest()?;
     let quiet = place.quiet(engine)?;
     let total = load.len() as u64;
-    engine.keep_before_deletion(place.feed(), load.heads(), 0, false)?;
-    let received = engine
+    engine.keep_before_deletion(place.feed(), load.heads(), Some(0), false)?;
+    let mut received = engine
         .apply_load(load, &|done| shown(loading::written(done as u64, total)))?
         .received_by_table;
+    add_counts(&mut received, engine.settle_waiting()?);
     // All of it is in the ledger: too late to stop.
     let _ = shown(loading::written(total, total));
     let through = next.max(place.through(engine)?);
@@ -246,9 +251,7 @@ pub(crate) fn take_all(
     loop {
         let since = feed.step(|_| feed.through(engine))?;
         if feed.whole() && since == 0 {
-            for (table, count) in take_whole(engine, feed, 0, None)? {
-                *received.entry(table).or_default() += count;
-            }
+            add_counts(received, take_whole(engine, feed, 0, None)?);
             return Ok(());
         }
         let page = feed.fetch(engine, since)?;
@@ -258,15 +261,13 @@ pub(crate) fn take_all(
             return Err("a change feed does not advance; try again later".into());
         }
         if feed.loads() {
-            for (table, count) in take_whole(engine, feed, since, Some(page))? {
-                *received.entry(table).or_default() += count;
-            }
+            add_counts(received, take_whole(engine, feed, since, Some(page))?);
             return Ok(());
         }
-        let counts = feed.step(|held| accept(engine, held, feed, &page))?;
-        for (table, count) in counts {
-            *received.entry(table).or_default() += count;
-        }
+        add_counts(
+            received,
+            feed.step(|held| accept(engine, held, feed, &page))?,
+        );
         feed.taken(since, &page)?;
         // From the start then, see `Place::read_again`.
         let again = feed.whole() && feed.step(|_| feed.through(engine))? == 0;

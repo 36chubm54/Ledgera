@@ -118,6 +118,16 @@ pub enum PushAnswer {
 }
 
 pub fn encrypt_change(keys: &GroupKeys, change: &Change) -> P2pResult<WireChange> {
+    seal_change(keys, change, None)
+}
+
+/// `left`: how many more changes the author sends after this one, for a feed
+/// whose pages do not say it themselves. Older builds pass over it.
+pub(crate) fn seal_change(
+    keys: &GroupKeys,
+    change: &Change,
+    left: Option<u64>,
+) -> P2pResult<WireChange> {
     let entity = keys.entity_id(&change.table, &change.uuid);
     let mut payload = json!({"table": change.table, "uuid": change.uuid, "data": change.payload});
     // Inside the sealed payload: the base stamp names a version too.
@@ -126,6 +136,9 @@ pub fn encrypt_change(keys: &GroupKeys, change: &Change) -> P2pResult<WireChange
     }
     if let Some(changed) = &change.changed {
         payload["changed"] = json!(changed);
+    }
+    if let Some(left) = left {
+        payload["left"] = json!(left);
     }
     Ok(WireChange {
         seq: change.lseq,
@@ -200,6 +213,11 @@ pub(crate) fn unpack(
 }
 
 pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> {
+    Ok(open_change(keys, item)?.0)
+}
+
+/// The change and what [`seal_change`] was told is left after it.
+pub(crate) fn open_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<(Change, Option<u64>)> {
     let payload = keys.open(&item.entity, &item.hlc, item.deleted, &item.blob)?;
     let table = payload
         .get("table")
@@ -212,7 +230,8 @@ pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> 
     if keys.entity_id(table, uuid) != item.entity {
         return Err("entity id does not match the payload".into());
     }
-    Ok(Change {
+    let left = payload.get("left").and_then(Value::as_u64);
+    let change = Change {
         table: table.to_owned(),
         uuid: uuid.to_owned(),
         hlc: item.hlc.clone(),
@@ -226,7 +245,8 @@ pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> 
         changed: payload
             .get("changed")
             .and_then(|changed| serde_json::from_value(changed.clone()).ok()),
-    })
+    };
+    Ok((change, left))
 }
 
 /// A paired device answers with another group's hint: it changed the group

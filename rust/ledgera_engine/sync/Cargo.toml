@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+ledgera_engine_core.workspace = true
 ledgera_engine_storage.workspace = true
 ledgera_engine_vault.workspace = true
 rusqlite.workspace = true

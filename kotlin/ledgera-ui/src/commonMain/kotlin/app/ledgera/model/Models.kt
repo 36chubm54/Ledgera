@@ -1099,7 +1099,8 @@ data class GoalRequest(
     val currency: String,
     val targetDate: String?,
     val note: String = "",
-    val money: GoalMoney = GoalMoney(emptyList(), emptyList()),
+    /** As in [DashboardGoal]: null counts all the money in its currency. */
+    val money: GoalMoney? = null,
 )
 
 /** [amount] is without the [missingRates]: currencies this device has no rate for. */

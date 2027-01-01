@@ -18,8 +18,9 @@ use super::super::schema::{PAYLOAD_VERSION, said_to_read};
 use super::super::transport::{PairAnswer, PeerClient, text_list};
 use super::super::{P2pResult, SyncEngine, crypto, tls};
 use super::{Exchange, JoinResult, P2pService, Shared, check_peer_reads, lock, own_address};
-use crate::group::Entry;
+use crate::group::{Entered, Entry};
 use crate::{ErrorCode, SyncError};
+use ledgera_engine_storage::LedgerBefore;
 
 /// Taking a ledger over there means a backup first.
 const GIVE_TIME: Duration = Duration::from_secs(150);
@@ -276,30 +277,45 @@ impl Shared {
         let address = format!("{}:{port}", asked.ip);
         let entered = {
             let held = lock(&self.sync_lock);
-            let entered = self.group.enter(
-                &held,
-                &Entry {
-                    key: &key,
-                    base: base.as_deref(),
-                    replace,
-                    past: &past,
-                    host: Some(&asked.from.device_id),
-                    ledger: text(body, "ledger"),
-                    own_name: &self.name,
-                },
-            )?;
-            if entered.moved {
-                self.forget_old_group();
+            let old_key = self.group.key();
+            // Without room for a copy the device enters all the same.
+            let copy = LedgerBefore::keep(&self.db_path).ok();
+            let enter = || -> P2pResult<Entered> {
+                let entered = self.group.enter(
+                    &held,
+                    &Entry {
+                        key: &key,
+                        base: base.as_deref(),
+                        replace,
+                        past: &past,
+                        host: Some(&asked.from.device_id),
+                        ledger: text(body, "ledger"),
+                        own_name: &self.name,
+                    },
+                )?;
+                if entered.moved {
+                    self.forget_old_group();
+                }
+                let engine = SyncEngine::attach(&self.db_path)?;
+                engine.save_peer(
+                    &asked.from.device_id,
+                    Some(&asked.from.name),
+                    None,
+                    (port != 0).then_some(address.as_str()),
+                )?;
+                self.save_pin(&engine, &asked.from.device_id, &asked.cert)?;
+                Ok(entered)
+            };
+            match (enter(), copy) {
+                (Ok(entered), _) => entered,
+                (Err(error), copy) => {
+                    // The old entries may be cleared already.
+                    if let Some(copy) = copy {
+                        self.go_back(&held, copy, old_key)?;
+                    }
+                    return Err(error);
+                }
             }
-            let engine = SyncEngine::attach(&self.db_path)?;
-            engine.save_peer(
-                &asked.from.device_id,
-                Some(&asked.from.name),
-                None,
-                (port != 0).then_some(address.as_str()),
-            )?;
-            self.save_pin(&engine, &asked.from.device_id, &asked.cert)?;
-            entered
         };
         // The other device sends its ledger next, in requests of its own.
         let new = self.read(|engine| engine.peer_cursor(&asked.from.device_id))? == 0;

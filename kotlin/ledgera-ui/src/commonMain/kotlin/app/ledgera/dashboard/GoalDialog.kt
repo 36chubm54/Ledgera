@@ -67,9 +67,11 @@ internal fun GoalSources(goal: DashboardGoal, snapshot: DashboardSnapshot) {
     }
     val names = snapshot.wallets.filter { it.id in money.walletIds }.map { it.name.systemDisplayName() } +
         snapshot.assets.filter { it.isActive && it.id in money.assetIds }.map { it.name }
-    if (names.isEmpty()) Caption("The wallets and assets chosen for this goal are gone. Choose others.")
+    if (names.isEmpty()) Caption(MONEY_GONE)
     else Text(names.joinToString(", "), color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
 }
+
+private const val MONEY_GONE = "The wallets and assets chosen for this goal are gone. Choose others."
 
 private data class GoalDraft(
     val title: String,
@@ -79,7 +81,14 @@ private data class GoalDraft(
     val walletIds: Set<Long> = emptySet(),
     val assetIds: Set<Long> = emptySet(),
 ) {
-    val money get() = GoalMoney(walletIds.sorted(), assetIds.sorted())
+    /** Nothing marked means that nothing was chosen. */
+    val marked get() = GoalMoney(walletIds.sorted(), assetIds.sorted()).takeIf { walletIds.isNotEmpty() || assetIds.isNotEmpty() }
+
+    /**
+     * What goes into the goal the form was opened as [before] from. The form shows no wallet that is gone, so
+     * marks nobody changed stay as they are in [goal]: saving a new title must not make it count all the money.
+     */
+    fun money(goal: DashboardGoal?, before: GoalDraft?): GoalMoney? = if (marked == before?.marked) goal?.money else marked
 }
 
 private val goalFields = arrayOf(
@@ -117,20 +126,22 @@ internal fun GoalDialog(goal: DashboardGoal?, viewModel: DashboardViewModel, clo
     val wallets = snapshot?.wallets.orEmpty()
     // An asset that was chosen and is inactive now can still be unmarked.
     val assets = snapshot?.assets.orEmpty().filter { it.isActive || it.id in now?.money?.assetIds.orEmpty() }
+    val stored = now?.toDraft(wallets, assets)
     val form = rememberOpenForm(
         goal?.id,
-        now?.toDraft(wallets, assets) ?: GoalDraft("", "", snapshot?.baseCurrency.orEmpty(), ""),
+        stored ?: GoalDraft("", "", snapshot?.baseCurrency.orEmpty(), ""),
         GoalDraftSaver,
         *goalFields,
     )
     val draft = form.draft
+    val money = draft.money(now, stored)
     val initialFocus = rememberInitialFocusRequester()
     val validTarget = MoneyValidation.isPositiveMoneyAmount(draft.target)
     val validCurrency = CurrencyValidation.isValidCurrencyCode(draft.currency)
     val validDate = draft.date.isBlank() || DateValidation.formatGuiDateToYmd(draft.date) != null
     val invalid = draft.title.isBlank() || !validTarget || !validCurrency || !validDate
-    val counted by produceState<GoalAmount?>(null, draft.currency, draft.money, snapshot) {
-        value = if (validCurrency) viewModel.goalAmount(draft.currency, draft.money) else null
+    val counted by produceState<GoalAmount?>(null, draft.currency, money, snapshot) {
+        value = if (validCurrency) viewModel.goalAmount(draft.currency, money) else null
     }
     fun submitGoal() {
         val request = GoalRequest(
@@ -139,7 +150,7 @@ internal fun GoalDialog(goal: DashboardGoal?, viewModel: DashboardViewModel, clo
             currency = draft.currency,
             targetDate = DateValidation.formatGuiDateToYmd(draft.date),
             note = now?.note.orEmpty(),
-            money = draft.money,
+            money = money,
         )
         if (goal == null) viewModel.createGoal(request) else viewModel.updateGoal(goal.id, request)
         close()
@@ -174,7 +185,7 @@ internal fun GoalDialog(goal: DashboardGoal?, viewModel: DashboardViewModel, clo
                 if (!validCurrency) FormProblem("Currency must contain 3 letters")
                 if (!validDate) FormProblem("Date must use the selected regional date format")
                 if (wallets.isNotEmpty() || assets.isNotEmpty()) {
-                    GoalMoneyHeading(counted)
+                    GoalMoneyHeading(counted, gone = money != null && draft.marked == null)
                     val otherGoals = snapshot?.goals.orEmpty().filter { it.id != goal?.id && !it.isCompleted }
                     MoneyGroup("Wallets", wallets) { wallet ->
                         MoneyRow(
@@ -209,10 +220,11 @@ internal fun GoalDialog(goal: DashboardGoal?, viewModel: DashboardViewModel, clo
 private fun Set<Long>.with(id: Long, marked: Boolean): Set<Long> = if (marked) this + id else this - id
 
 @Composable
-private fun GoalMoneyHeading(counted: GoalAmount?) {
+private fun GoalMoneyHeading(counted: GoalAmount?, gone: Boolean) {
     Column {
         LText("Money for this goal", style = MaterialTheme.typography.titleSmall)
-        Caption("Mark where it is. With nothing marked, all wallets and assets in the currency of the goal count.")
+        if (gone) Caption(MONEY_GONE)
+        else Caption("Mark where it is. With nothing marked, all wallets and assets in the currency of the goal count.")
         if (counted == null) return@Column
         val amount = ratedAmount(counted.amount, counted.missingRates.isNotEmpty()) { "${it.regionAmount()} ${it.currency}" }
         LText("Saved up: $amount", Modifier.padding(top = LedgeraSpacing.sm), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)

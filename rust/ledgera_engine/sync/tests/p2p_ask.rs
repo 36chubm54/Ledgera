@@ -298,3 +298,32 @@ fn a_device_left_behind_gets_only_the_key() {
     assert_eq!(categories(&paths[0]), ["Food", "Taxi"]);
     assert_eq!(wallets(&paths[1]), ["Main Wallet: 0 Food,Taxi"]);
 }
+
+/// Entering the group fails after the old entries were cleared, as on a full disk.
+#[test]
+fn entries_stay_when_replacing_them_fails_half_way() {
+    for want in [Want::Take, Want::Give] {
+        let (mine, theirs) = (ledger("half-way-a"), ledger("half-way-b"));
+        add_record(&mine, "Mine");
+        add_record(&theirs, "Theirs");
+        let (a, b) = (service(&mine, "Laptop"), service(&theirs, "Phone"));
+        sql(
+            &theirs,
+            "CREATE TRIGGER full_disk BEFORE INSERT ON sync_state WHEN NEW.key = 'group_current_key'
+             BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+        );
+        let (own, other) = if want == Want::Give {
+            (&a, &b)
+        } else {
+            (&b, &a)
+        };
+        own.ask_look(&address(other)).unwrap();
+        own.ask_start(want).unwrap();
+        let asked = other.asked().unwrap().unwrap();
+        other.answer_asked(&asked.id, true).unwrap();
+        own.ask_progress().unwrap();
+        assert!(own.ask_finish().is_err());
+        assert_eq!(categories(&theirs), ["Theirs"]);
+        assert!(!b.status().paired);
+    }
+}

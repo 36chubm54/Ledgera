@@ -9,6 +9,7 @@ import app.ledgera.ui.inFormScene
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +22,7 @@ class GoalMoneyTest {
     )
     private val viewModel = DashboardViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
 
-    private fun goalOf(title: String, money: GoalMoney = GoalMoney(emptyList(), emptyList()), note: String = ""): DashboardGoal {
+    private fun goalOf(title: String, money: GoalMoney? = null, note: String = ""): DashboardGoal {
         viewModel.createGoal(GoalRequest(title, "100", "KZT", null, note, money))
         return snapshot().goals.last()
     }
@@ -74,7 +75,38 @@ class GoalMoneyTest {
             click("Old car")
             click("Save")
         }
+        assertTrue(engine.updatedGoal != null)
+        assertNull(engine.updatedGoal?.money)
+    }
+
+    @Test
+    fun aNewTitleKeepsTheChoiceWhenTheChosenWalletIsGone() {
+        val gone = goalOf("Lost", GoalMoney(emptyList(), emptyList()))
+        inFormScene({ GoalDialog(gone, viewModel) {} }) {
+            assertTrue(shows("Choose others"))
+            assertFalse(shows("With nothing marked"))
+            type("Found", field = 0)
+            click("Save")
+        }
         assertEquals(GoalMoney(emptyList(), emptyList()), engine.updatedGoal?.money)
+        // One of two is switched off: it counts again once it is back.
+        val partly = goalOf("Partly", GoalMoney(listOf(1, 9), emptyList()))
+        inFormScene({ GoalDialog(partly, viewModel) {} }) {
+            type("Half", field = 0)
+            click("Save")
+        }
+        assertEquals(GoalMoney(listOf(1, 9), emptyList()), engine.updatedGoal?.money)
+    }
+
+    @Test
+    fun anotherChoiceTakesThePlaceOfAWalletThatIsGone() {
+        val gone = goalOf("Lost", GoalMoney(listOf(9), emptyList()))
+        inFormScene({ GoalDialog(gone, viewModel) {} }) {
+            click("Card")
+            assertTrue(shows("With nothing marked"))
+            click("Save")
+        }
+        assertEquals(GoalMoney(listOf(1), emptyList()), engine.updatedGoal?.money)
     }
 
     @Test

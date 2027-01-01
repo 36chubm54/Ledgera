@@ -78,7 +78,11 @@ schema and the frozen Tkinter app sees no change.
    newer HLC wins per row, deletions included (records: see "Edits of
    different fields" below). A change that references a row not yet
    received waits in `sync_pending`. Debts and tag usage are recomputed
-   after a page only when it touched them.
+   after a page only when it touched them. At the end of the feed a waiting
+   change stops waiting for a tag or a debt deleted here (`settle_waiting`):
+   the operation comes without it, and a payment of a deleted debt goes, as
+   they do on the device where the deletion arrives second. Not before the
+   end: the same tag may have been made again and be on a later page.
 5. **Acknowledge.** A pull ends with signed `POST /v1/ack {"cursor"}`: the
    serving device counts its last page as delivered only then, not when it
    served it.
@@ -253,7 +257,10 @@ A restore on one device deletes entries on all of them. Before a page deletes
 many operations here (50, or half of a small ledger; `keep_before_deletion`),
 the device makes `backups/ledgera-before-deletion-<unix s>.json`, by whichever
 way the page came. A page that ends among deletions counts the changes still to
-come as well, so the copy is made before the first of them. One copy serves all
+come as well, so the copy is made before the first of them. Through the cloud
+the sender seals that number into the last change of each page it pushes
+(`left`), since the receiver may read one page before the next is sent. A build
+before that does not tell it, and its copy may miss the first page. One copy serves all
 pages of one deletion (the same feed, until its last page or ten minutes of
 silence). The next deletion makes another one if anything entered the journal
 since the last copy and is still in the ledger: its numbers tell, not a clock.
@@ -262,7 +269,8 @@ The newest three are kept, and copies of other names are never removed. When the
 The main wallet has one identity in every ledger, so merging would lose the
 starting balance of the joining device. When a ledger is merged into a group
 it was not in, its main wallet with a balance or operations is first set
-aside as an ordinary wallet "Main Wallet (device name)" with all of them; an
+aside as an ordinary wallet "Main Wallet (device name)" with all of them, and
+the goals that counted it go on counting that one; an
 empty one simply becomes the group's.
 
 ## Ledgers with a number
@@ -343,6 +351,8 @@ not page by page:
   is entered (`LedgerBefore`, `ledger.db.before-join`, with the same key when
   the ledger is encrypted) and is put back in one transaction, so the entries,
   the group and the paired devices are what they were, also after "Replace".
+  The same copy is put back when entering a ledger given by another device
+  fails half way.
   The waiting call fails with `load_cancelled`. When the person has made an
   entry meanwhile, putting the copy back would lose it: the device stays in the
   group then, with the load `unfinished`. The same copy is put back when
@@ -439,7 +449,9 @@ in the cloud feed such a change is skipped (see `sync-relay.md`).
   entry; those referring to deleted entries stay listed). The user can
   restore one: the old payload is applied again with a fresh stamp of this
   device, so it wins everywhere at the next exchange (refused when it refers
-  to a row deleted since). "Keep as is" sets `dismissed_at`.
+  to a row deleted since). A transfer comes back whole: with any of its lines
+  the transfer, both its operations and the commission return as they were in
+  that edit, and a line that was only merged follows the transfer. "Keep as is" sets `dismissed_at`.
 - **Edits of different fields.** Each journaled record version keeps short
   hashes of its fields (`sync_entities.fields`, about 140 bytes) and the
   fields it changed relative to its base (`changed`, sent sealed with the

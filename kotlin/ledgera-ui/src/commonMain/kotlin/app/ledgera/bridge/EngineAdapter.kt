@@ -186,7 +186,7 @@ interface DashboardEngine : LedgerSource {
     suspend fun createDashboardGoal(request: GoalRequest): DashboardGoal = error("Dashboard is unavailable")
     suspend fun updateDashboardGoal(goalId: Long, request: GoalRequest): DashboardGoal = error("Dashboard is unavailable")
     /** What a goal in [currency] would count now, before it is saved. */
-    suspend fun dashboardGoalAmount(currency: String, money: GoalMoney): GoalAmount = error("Dashboard is unavailable")
+    suspend fun dashboardGoalAmount(currency: String, money: GoalMoney?): GoalAmount = error("Dashboard is unavailable")
     suspend fun setDashboardGoalCompleted(goalId: Long, completed: Boolean) = Unit
     suspend fun deleteDashboardGoal(goalId: Long) = Unit
 }

@@ -997,14 +997,17 @@ impl Shared {
             // A build that does not say how much is left may send another.
             more: pushed_left != Some(0),
             base_currency: page.base_currency,
-            left: pushed_left,
+            // Such a build sends a push of its own for every few edits.
+            left: Some(pushed_left.unwrap_or(0)),
         };
         self.note_visit(peer, pushed_left.filter(|left| *left > 0));
         let pass = Pass { shared: self, keys };
         let result = pass.step(|held| {
             let engine = SyncEngine::attach(&self.db_path)?;
             let cursor = engine.peer_cursor(peer)?;
-            if cursor == 0 && let Some(left) = page.left {
+            if cursor == 0
+                && let Some(left) = pushed_left
+            {
                 return self.stage_push(&engine, held, peer, since, page, left);
             }
             // A build that does not say how much is left: nothing to wait for.

@@ -395,23 +395,25 @@ pub fn push_pending(
     while !cancelled() {
         // The key, the number and the turn belong to the page: if the group moves
         // to a new key or a newcomer needs everything meanwhile, it does not count.
-        let (changes, cursor, group_key, ledger, turn, news) = link.with_db_lock(|| -> P2pResult<_> {
-            engine.ingest()?;
-            let cursor = position::sent_through(engine)?;
-            let packed = position::packed_through(engine)?.is_some();
-            Ok((
-                if packed {
-                    None
-                } else {
-                    Some(engine.changes_since(cursor, PUSH_PAGE_LIMIT, None)?.0)
-                },
-                cursor,
-                link.group_key(),
-                link.ledger_number(),
-                position::turn(engine)?,
-                key_unannounced(link, engine)?,
-            ))
-        })?;
+        let (changes, cursor, group_key, ledger, turn, news, last) =
+            link.with_db_lock(|| -> P2pResult<_> {
+                engine.ingest()?;
+                let cursor = position::sent_through(engine)?;
+                let packed = position::packed_through(engine)?.is_some();
+                Ok((
+                    if packed {
+                        None
+                    } else {
+                        Some(engine.changes_since(cursor, PUSH_PAGE_LIMIT, None)?.0)
+                    },
+                    cursor,
+                    link.group_key(),
+                    link.ledger_number(),
+                    position::turn(engine)?,
+                    key_unannounced(link, engine)?,
+                    engine.last_lseq()?,
+                ))
+            })?;
         // A key that changed since the last look: the others hear of it before
         // anything sealed with it, or they would take this device for one that
         // was left behind.
@@ -456,6 +458,15 @@ pub fn push_pending(
             size += item_size;
             next = change.lseq;
             page.push(item);
+        }
+        // The others may take this page before the next one is here: the last
+        // change tells them how much follows it.
+        let end = changes.iter().find(|change| change.lseq == next);
+        if let (Some(change), Some(item)) = (end, page.last_mut()) {
+            let left = link.with_db_lock(|| engine.left_between(next, last))?;
+            if left > 0 {
+                item.blob = transport::seal_change(&keys, change, Some(left))?.blob;
+            }
         }
         client.push(&ledger, &page)?;
         sent += page.len() as u64;
@@ -636,6 +647,8 @@ impl Delivery for RelayFeed<'_> {
             self.left_out = None;
         }
         let mut left = None;
+        // What the author of the last change said follows it.
+        let mut follows = None;
         let news = !page.changes.is_empty();
         for item in page.changes {
             if item.entity.starts_with(PAGE_MARK) {
@@ -678,8 +691,9 @@ impl Delivery for RelayFeed<'_> {
                 deleted: item.deleted,
                 blob: item.blob,
             };
-            match transport::decrypt_change(&keys, &wire) {
-                Ok(change) => {
+            match transport::open_change(&keys, &wire) {
+                Ok((change, told)) => {
+                    follows = told;
                     read.readable_authors.insert(item.author);
                     read.readable += 1;
                     changes.push(change);
@@ -704,7 +718,7 @@ impl Delivery for RelayFeed<'_> {
             more: page.more,
             // Compared when a device enters the group.
             base_currency: None,
-            left,
+            left: left.or(follows),
         })
     }
 
