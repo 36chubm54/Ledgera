@@ -527,7 +527,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Marked `gradlew` executable in git so Linux runners can invoke `./gradlew`.
 - Corrected Kotlin FFI wallet balance DTO mapping so balances include both wallet initial balance and record delta.
 - Added Rust FFI test coverage for wallet initial balance and balance after creating a record.
@@ -562,7 +561,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Aligned Rust audit future-date validation with Python local-date semantics by passing the Python-side local `today` into the Rust audit path.
 - Normalized wildcard sync discovery hosts so peers discovered from `0.0.0.0` / `::` resolve to the sender address instead of an unusable wildcard address.
 - Exposed controller-level sync daemon options so LAN/discovery mode can be started through the app controller without manual service scripts.
@@ -600,7 +598,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Prevented limited Rust metrics snapshots from satisfying later unbounded metrics queries by requiring exact cache-limit matches.
 - Kept analytics snapshot methods optional in the GUI controller protocol so older/fake controllers continue to type-check and use the fallback method calls.
 - Fixed Rust/Python parity gaps for empty and whitespace-padded currency codes and strengthened parity coverage for equal category totals and no-tag analytics fixtures.
@@ -633,7 +630,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Replaced `maturin develop` in CI with `maturin build` plus wheel installation so GitHub Actions does not require an activated virtualenv.
 - Kept transaction-sensitive and Python-normalized repository reads on the Python SQLite connection to avoid stale reads from Rust's separate SQLite connection.
 - Silenced pyright source warnings for the compiled `ledgera_core.ledgera_core` extension imports.
@@ -652,7 +648,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed Fedora packaged-updater terminal chooser startup by waiting for the dialog to become viewable before applying the modal grab
 - Fixed Ubuntu, GNOME Console, Tilix, and Xfce-family packaged-updater terminal launch by using terminal-specific documented command invocation modes
 
@@ -677,7 +672,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed packaged Linux install-root marker scripts and smoke-check expectations so updater package-kind detection follows the new `/opt/Ledgera` layout
 - Fixed startup/runtime continuity during the rename so existing packaged users do not lose updater cache, SQLite data, backups, or OS-backed API credentials when moving from `FinAccountingApp` to `Ledgera`
 - Fixed startup input responsiveness so the main shell restores keyboard focus earlier and staggers heavy post-startup refresh work instead of leaving hotkeys and input widgets stalled until the first click
@@ -706,7 +700,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed startup reconciliation so stable-vs-prerelease comparisons with the same core version no longer raise `TypeError` during cleanup gating
 - Fixed malformed persisted updater state handling so broken JSON in `schema_meta` is cleared instead of being silently retried forever
 
@@ -734,7 +727,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed packaged-Linux updater detection so the package-kind marker is resolved from the actual install root instead of a `PyInstaller` resource path
 - Fixed updater UI consistency so packaged Linux no longer shows a manual/source-mode status block while the update check action is active
 - Fixed updater failure fallback so the release page remains available after failed update checks in supported environments
@@ -829,7 +821,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed updater source-mode storage so installer downloads no longer land in the repository checkout
 - Fixed the modal updater dialog so download status text advances through real stages instead of staying forever on the initial preparing message
 - Added an explicit installer-file existence guard before process launch handoff
@@ -874,7 +865,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Removed the remaining synchronous `Reports` generate/export hotspots from the UI thread by moving heavy report work onto the existing background execution path
 - Stopped `Infographics` month/year filter changes from reloading the full record set on every interaction by reusing a shell-owned cached snapshot
 - Tightened shell refresh error handling so lifecycle-safe widget teardown is still tolerated, but real contract and value errors are no longer silently swallowed
@@ -902,7 +892,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Preserved inactive fallback-provider settings when editing the active provider mode at runtime
 - Applied provider/API-key changes immediately in online runtime instead of waiting for the next scheduled refresh
 - Validated user-entered `update_interval_minutes` strictly in the setup wizard and `Settings`
@@ -924,7 +913,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Preserved compatibility with pre-precision SQLite schemas by backfilling missing legacy `*_minor` columns before startup rename migration
 - Preserved imports from pre-rename CSV/XLSX full-backup files by falling back from `amount_base` to legacy `amount_kzt`
 - Preserved legacy JSON repository records and transfers that still store normalized amounts under `amount_kzt`
@@ -951,7 +939,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Preserved compatibility with pre-precision SQLite schemas by backfilling missing legacy `*_minor` columns before startup rename migration
 - Preserved imports from pre-rename CSV/XLSX full-backup files by falling back from `amount_base` to legacy `amount_kzt`
 - Preserved legacy JSON repository records and transfers that still store normalized amounts under `amount_kzt`
@@ -1027,7 +1014,6 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed SQLite bulk replace so top-level `tags` from backup/import survive restore even when they currently have no `record_tags`
 - Fixed `KZT` transfer and inline-record editing so the stored primary amount stays consistent with what the editor shows
 - Fixed `sqlite_sequence` maintenance for `distribution`, `assets`, `goals`, and JSON->SQLite migration flows by routing updates through a shared helper
@@ -1062,7 +1048,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed background GUI callbacks so `on_success(...)` failures no longer surface as raw Tk tracebacks
 - Fixed chart refresh suspension so failed redraw/update steps do not leave chart updates permanently blocked
 - Fixed legacy JSON auto-migration so failed persistence is surfaced explicitly instead of silently continuing with unsaved state
@@ -1100,7 +1085,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed import create-paths so imported records no longer lose tags after operation reset/recreate flows
 - Fixed analytics tag coverage so each tag reflects the full amount of matching records instead of splitting one record across multiple tags
 - Fixed several UI and typing edge cases around tag dropdowns, color pickers, analytics layout, and repository/storage type hints
@@ -1133,7 +1117,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Improved desktop-shell consistency so tab content, auxiliary canvases, and list-heavy views follow the active palette more reliably
 - Stabilized migration/runtime tests around the current SQLite migration paths and audit/runtime expectations
 
@@ -1207,7 +1190,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed import rollback/remap edge cases so `debt_payments.record_id` and `records.related_debt_id` survive normalization and repository-level record replacement more reliably
 - Fixed runtime persistence so explicit `wallet.id` and `record.id` values are preserved when `SQLiteStorage` inserts imported entities
 - Fixed grouped report export degradation so `XLSX` / `PDF` output still succeeds with a user-visible warning instead of silently dropping grouped content or failing hard
@@ -1248,7 +1230,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed multiple mixed-language GUI tails by routing remaining tab/shell strings through i18n keys
 - Fixed Dashboard tab render issues caused by geometry conflicts and tightened chart area allocation
 - Fixed stale default hover colors from `clam` (brown accents) by enforcing blue palette mappings in ttk style maps
@@ -1273,7 +1254,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed import rollback for SQLite so failed restore flows no longer leave partially updated `assets`, `goals`, or other newer entities behind
 - Extended non-SQLite import rollback so JSON/file-based repositories now restore `debts` and `debt_payments` too, instead of only records/transfers
 - Fixed operation-id normalization after import so `debt_payments.record_id` links are preserved instead of being nulled during record reindexing
@@ -1314,7 +1294,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed asset edit flow so `created_at` is handled correctly end-to-end in controller/use-case/service paths
 - Fixed bulk asset snapshot UX issues around cramped layout and unclear validation feedback
 - Hardened asset/goal UI validation for invalid dates, currencies, amounts, and edge-case form states
@@ -1342,7 +1321,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - `SQLiteStorage.initialize_schema()` now pre-adds `records.related_debt_id` for pre-`1.9.0` databases before applying the full schema, preventing startup/migration failures when debt indexes are created
 - Backup JSON debt-payment parsing now handles empty `record_id` values more cleanly during import validation
 
@@ -1379,7 +1357,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Fixed several debt-flow data integrity issues around ID renormalization and linked record deletion
 - Fixed GUI full-backup export so user-triggered backups include `debts` and `debt_payments`
 - Fixed startup JSON/technical backup sync to account for SQLite WAL/SHM activity and avoid stale empty exports
@@ -1431,7 +1408,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Restored legacy transfer-row parsing in `services/import_parser.py` for `ImportPolicy.LEGACY`
 - Restored export of orphan/unlinked transfer aggregates in tabular CSV/XLSX data export
 - Preserved source record order during post-import ID normalization while keeping deterministic transfer ID remapping
@@ -1684,7 +1660,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Wallet lists/menus now refresh after operations that change wallets/data (GUI)
 
 ### Tests
@@ -1968,7 +1943,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Enforce strict integer validation for `wallet_id` and `transfer_id` across JSON/CSV/XLSX import paths
 - Stop silent coercion of malformed IDs in import, repository loading, and legacy JSON migration flows
 - Fix SQLite schema path resolution during bootstrap
@@ -2063,7 +2037,6 @@ This release removes the legacy dual-backend runtime model.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Reject duplicate `initial_balance` rows during import (transaction aborts)
 - Enforce strict positive integer `wallet_id` parsing for import rows
 - Normalize imported `mandatory_expenses` template IDs to `1..N` in bulk replace path
@@ -2119,7 +2092,6 @@ No breaking changes.
 
 ### Fixed
 
-- Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.
 - Harden SQLite bootstrap integrity checks
 - Restore deterministic ID normalization
 - Fix transfer append ordering issues
