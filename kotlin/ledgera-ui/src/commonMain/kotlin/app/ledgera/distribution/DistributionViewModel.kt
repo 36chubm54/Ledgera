@@ -145,7 +145,7 @@ class DistributionViewModel(
 
     private fun visibleNodes(state: DistributionUiState): List<VisibleDistributionNode> = buildList {
         state.items
-            .groupBy { it.groupName.ifBlank { "Ungrouped" } }
+            .groupBy { it.groupKey() }
             .toSortedMap()
             .forEach { (group, items) ->
                 if (group in state.collapsedGroups) return@forEach
@@ -325,4 +325,7 @@ class DistributionViewModel(
 
 private fun expandedKey(itemId: Long): String = "item-$itemId"
 
-private fun DistributionItem.groupKey(): String = groupName.ifBlank { "Ungrouped" }
+/** The items without a group stand under this name, translated on screen. */
+internal const val UNGROUPED = "Ungrouped"
+
+internal fun DistributionItem.groupKey(): String = groupName.ifBlank { UNGROUPED }

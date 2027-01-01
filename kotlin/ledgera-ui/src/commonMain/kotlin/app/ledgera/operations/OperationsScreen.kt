@@ -385,7 +385,7 @@ fun OperationsScreen(
                 ) {
                     // The items before the journal: PHONE_ITEMS_BEFORE_JOURNAL.
                     item(key = "wallets") {
-                        PhoneWalletsCard(state.wallets, state.walletSeries, state.walletsOpen, viewModel::toggleWallets)
+                        PhoneWalletsCard(state.wallets, state.walletSeries, state.walletsOpen, state.loading, viewModel::toggleWallets)
                     }
                     item(key = "filters") { filters(true) }
                     if (state.records.isEmpty()) {
@@ -403,6 +403,7 @@ fun OperationsScreen(
                 WalletBalancesCard(
                     wallets = state.wallets,
                     walletSeries = state.walletSeries,
+                    loading = state.loading,
                     modifier = Modifier.fillMaxWidth().heightIn(max = OperationsNarrowWalletsMaxHeight),
                 )
                 // The page scrolls here, so the journal's LazyColumn needs a bounded height of its own.
@@ -420,6 +421,7 @@ fun OperationsScreen(
                     WalletBalancesCard(
                         wallets = state.wallets,
                         walletSeries = state.walletSeries,
+                    loading = state.loading,
                         modifier = Modifier.widthIn(min = 300.dp, max = 380.dp).fillMaxHeight(),
                     )
                     journal(Modifier.weight(1f).fillMaxHeight())
@@ -585,14 +587,15 @@ fun OperationsScreen(
 }
 
 @Composable
-private fun WalletBalancesCard(
+internal fun WalletBalancesCard(
     wallets: List<WalletOption>,
     walletSeries: Map<Long, WalletBalanceSeries>,
+    loading: Boolean,
     modifier: Modifier = Modifier,
 ) {
     SectionCard("Wallets", modifier) {
         if (wallets.isEmpty()) {
-            EmptyState("No wallets found in the selected database")
+            if (!loading) EmptyState("No wallets found in the selected database")
         } else {
             Column(
                 modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),

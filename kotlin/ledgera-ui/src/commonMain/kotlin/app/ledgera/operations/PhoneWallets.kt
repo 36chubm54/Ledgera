@@ -60,12 +60,17 @@ internal fun PhoneWalletsCard(
     wallets: List<WalletOption>,
     series: Map<Long, WalletBalanceSeries>,
     open: Boolean,
+    /** Until the wallets are read, nobody knows yet that there are none. */
+    loading: Boolean,
     onToggle: () -> Unit,
 ) {
     val total = walletsTotal(wallets)
     if (wallets.size <= PHONE_WALLETS_IN_VIEW || total == null) {
         SectionCard("Wallets", Modifier.fillMaxWidth()) {
-            if (wallets.isEmpty()) EmptyState("No wallets found in the selected database") else WalletRows(wallets, series)
+            when {
+                wallets.isNotEmpty() -> WalletRows(wallets, series)
+                !loading -> EmptyState("No wallets found in the selected database")
+            }
         }
         return
     }

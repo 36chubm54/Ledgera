@@ -192,10 +192,15 @@ internal class FormScene(private val scene: ImageComposeScene) {
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-internal fun inFormScene(content: @Composable () -> Unit, height: Int = 1200, check: FormScene.() -> Unit): Unit =
+internal fun inFormScene(
+    content: @Composable () -> Unit,
+    height: Int = 1200,
+    localization: AppLocalization = AppLocalization(AppLanguage.ENGLISH, "KZ"),
+    check: FormScene.() -> Unit,
+): Unit =
     ImageComposeScene(1200, height, Density(1f)).use { scene ->
         scene.setContent {
-            CompositionLocalProvider(LocalAppLocalization provides AppLocalization(AppLanguage.ENGLISH, "KZ")) {
+            CompositionLocalProvider(LocalAppLocalization provides localization) {
                 LedgeraTheme { ProvideShortcutController(ShortcutController()) { ErrorDetailsHost(content) } }
             }
         }
