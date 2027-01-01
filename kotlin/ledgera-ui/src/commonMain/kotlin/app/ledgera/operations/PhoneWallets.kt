@@ -1,7 +1,8 @@
 package app.ledgera.operations
 
+import app.ledgera.ui.expanding
+import app.ledgera.ui.Expanding
 import app.ledgera.ui.shrinkToFit
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +35,6 @@ import app.ledgera.model.sum
 import app.ledgera.resources.Res
 import app.ledgera.resources.ic_expand
 import app.ledgera.theme.Ledgera
-import app.ledgera.theme.LedgeraMotion
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.LedgeraCard
@@ -72,7 +72,7 @@ internal fun PhoneWalletsCard(
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column {
             WalletsTotal(wallets, total, open, onToggle)
-            AnimatedVisibility(open) {
+            Expanding(open) {
                 Column(Modifier.padding(start = LedgeraSpacing.card, end = LedgeraSpacing.card, bottom = LedgeraSpacing.card)) {
                     WalletRows(wallets, series)
                 }
@@ -83,7 +83,7 @@ internal fun PhoneWalletsCard(
 
 @Composable
 private fun WalletsTotal(wallets: List<WalletOption>, total: Money, open: Boolean, onToggle: () -> Unit) {
-    val turn by animateFloatAsState(if (open) 180f else 0f, LedgeraMotion.enter())
+    val turn by animateFloatAsState(if (open) 180f else 0f, expanding())
     val action = LocalAppLocalization.current.text(if (open) "Hide the wallets" else "Show the wallets")
     Row(
         Modifier.fillMaxWidth().clickable(onClickLabel = action, role = Role.Button, onClick = onToggle).padding(LedgeraSpacing.card),

@@ -1,5 +1,6 @@
 package app.ledgera.debts
 
+import app.ledgera.ui.Expanding
 import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.followExpanding
 import app.ledgera.ui.ExpandingCard
@@ -568,14 +569,17 @@ internal fun DeletePaymentConfirmDialog(
     ) {
         Text("${DateValidation.formatForDisplay(payment.paymentDate)} · ${payment.principalPaid.regionAmount()}")
         if (payment.recordId != null) {
-            CheckRow("Delete linked operation row too", deleteLinkedRecord, enabled = !submitting, onChange = onDeleteLinkedRecordChange)
-            // The app cannot tell a payment written down twice from a second real one, so the person ticks the box.
-            if (overpaid && !deleteLinkedRecord) {
-                LText(
-                    "If this payment was recorded twice, delete its operation too. Otherwise the extra amount stays in the journal and in the wallet balance.",
-                    color = Ledgera.colors.warning,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+            Column {
+                CheckRow("Delete linked operation row too", deleteLinkedRecord, enabled = !submitting, onChange = onDeleteLinkedRecordChange)
+                // The app cannot tell a payment written down twice from a second real one, so the person ticks the box.
+                Expanding(overpaid && !deleteLinkedRecord) {
+                    LText(
+                        "If this payment was recorded twice, delete its operation too. Otherwise the extra amount stays in the journal and in the wallet balance.",
+                        Modifier.padding(top = LedgeraSpacing.sm),
+                        color = Ledgera.colors.warning,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             OverdraftWarning(overdrafts)
         } else {

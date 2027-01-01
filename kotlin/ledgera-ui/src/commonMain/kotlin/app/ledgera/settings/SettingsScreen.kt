@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.Expanding
 import app.ledgera.ui.Caption
 import app.ledgera.ui.SectionCard
 import app.ledgera.model.AutomaticBackup
@@ -1225,19 +1226,26 @@ private fun CustomProviderDialog(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 LedgerTextField(displayName, { displayName = it }, label = { LText("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
-                LedgerTextField(endpoint, { endpoint = it }, label = { LText("Service address, starting with https://") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (advancedMode) {
-                    LedgerTextField(slug, { slug = it.lowercase() }, label = { LText("Provider slug") }, placeholder = { LText("my-provider") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = existingProvider == null)
-                    LedgerTextField(responseFormat, { responseFormat = it.lowercase() }, label = { LText("Response format: json or xml") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    LedgerTextField(currencyPath, { currencyPath = it }, label = { LText("Currency code path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    LedgerTextField(ratePath, { ratePath = it }, label = { LText("Rate value path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    LedgerTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Response base currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    LedgerTextField(semantics, { semantics = it.lowercase() }, label = { LText("Rate semantics") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    LedgerTextField(authMode, { authMode = it.lowercase() }, label = { LText("Authentication mode") }, supportingText = { LText("none, api_key_header, api_key_query, or bearer") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    if (authMode != "none") LedgerTextField(credentialRef, { credentialRef = it }, label = { LText("Credential reference") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { showAdvancedDialog = true }, enabled = !loading) { LText("Advanced network settings") }
-                } else {
-                    LedgerTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Provider base currency") }, supportingText = { LText("Example: USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Column {
+                    LedgerTextField(endpoint, { endpoint = it }, label = { LText("Service address, starting with https://") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Expanding(advancedMode, Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LedgerTextField(slug, { slug = it.lowercase() }, label = { LText("Provider slug") }, placeholder = { LText("my-provider") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = existingProvider == null)
+                            LedgerTextField(responseFormat, { responseFormat = it.lowercase() }, label = { LText("Response format: json or xml") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            LedgerTextField(currencyPath, { currencyPath = it }, label = { LText("Currency code path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            LedgerTextField(ratePath, { ratePath = it }, label = { LText("Rate value path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            LedgerTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Response base currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            LedgerTextField(semantics, { semantics = it.lowercase() }, label = { LText("Rate semantics") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            LedgerTextField(authMode, { authMode = it.lowercase() }, label = { LText("Authentication mode") }, supportingText = { LText("none, api_key_header, api_key_query, or bearer") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            if (authMode != "none") LedgerTextField(credentialRef, { credentialRef = it }, label = { LText("Credential reference") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            TextButton(onClick = { showAdvancedDialog = true }, enabled = !loading) { LText("Advanced network settings") }
+                        }
+                    }
+                    Expanding(!advancedMode, Modifier.fillMaxWidth()) {
+                        Box(Modifier.padding(top = 8.dp)) {
+                            LedgerTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Provider base currency") }, supportingText = { LText("Example: USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
                 }
                 LText("Base currency: $baseCurrency. Provider stays inactive until Test succeeds.", style = MaterialTheme.typography.bodySmall)
                 shownProblems.forEach { problem ->

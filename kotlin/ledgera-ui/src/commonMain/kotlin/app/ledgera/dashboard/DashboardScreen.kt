@@ -1,5 +1,6 @@
 package app.ledgera.dashboard
 
+import app.ledgera.ui.Expanding
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -540,48 +541,55 @@ private fun GoalsCard(snapshot: DashboardSnapshot, selectedId: Long?, viewModel:
                 val row = DashboardRow.Goal(goal.id)
                 val target = goal.targetAmount.minor.toDouble().coerceAtLeast(1.0)
                 val progress = (goal.currentAmount.minor / target).toFloat().coerceIn(0f, 1f)
-                AdaptiveRow(
-                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == goal.id) Ledgera.colors.rowMarked else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == goal.id) viewModel.clearSelection() else viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm),
-                    spacing = LedgeraSpacing.md,
-                    leading = {
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(goal.title, style = MaterialTheme.typography.titleSmall)
-                            LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.xs))
-                            Text("${goal.currentAmount.regionAmount()} / ${goal.targetAmount.regionAmount()} ${goal.currency} (${(progress * 100).toInt()}%)", color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
-                            GoalSources(goal, snapshot)
-                        }
-                    },
-                    trailing = {
-                        // With large text the buttons go under the date instead of breaking their words.
-                        FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-                            LText(
-                                when {
-                                    goal.isCompleted -> "Completed"
-                                    goal.currentAmount.minor >= goal.targetAmount.minor -> "Reached"
-                                    else -> goal.targetDate?.let(DateValidation::formatForDisplay) ?: "No date"
-                                },
-                                color = Ledgera.colors.muted,
-                                maxLines = 1,
-                            )
-                            // Row actions show on the selected goal only; their space stays reserved so the row does not shift.
-                            // A phone has them on a line of their own, which would stand empty.
-                            val actionsShown = selectedId == goal.id
-                            if (actionsShown || !phone) WhenEditable {
-                                FlowRow(Modifier.alpha(if (actionsShown) 1f else 0f)) {
-                                    TextButton(onClick = { onEdit(goal) }, enabled = actionsShown) { LText("Edit") }
-                                    if (!goal.isCompleted) {
-                                        TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }, enabled = actionsShown) { LText("Complete") }
-                                    }
-                                    TextButton(
-                                        onClick = { onDelete(goal) },
-                                        enabled = actionsShown,
-                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                    ) { LText("Delete") }
-                                }
+                // Row actions show on the selected goal only; their space stays reserved so the row does not shift.
+                // A phone opens them on a line of their own.
+                val actionsShown = selectedId == goal.id
+                val enabled = actionsShown || phone
+                val actions: @Composable () -> Unit = {
+                    WhenEditable {
+                        FlowRow(Modifier.alpha(if (enabled) 1f else 0f)) {
+                            TextButton(onClick = { onEdit(goal) }, enabled = enabled) { LText("Edit") }
+                            if (!goal.isCompleted) {
+                                TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }, enabled = enabled) { LText("Complete") }
                             }
+                            TextButton(
+                                onClick = { onDelete(goal) },
+                                enabled = enabled,
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            ) { LText("Delete") }
                         }
-                    },
-                )
+                    }
+                }
+                Column(Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == goal.id) Ledgera.colors.rowMarked else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == goal.id) viewModel.clearSelection() else viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm)) {
+                    AdaptiveRow(
+                        Modifier.fillMaxWidth(),
+                        spacing = LedgeraSpacing.md,
+                        leading = {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(goal.title, style = MaterialTheme.typography.titleSmall)
+                                LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.xs))
+                                Text("${goal.currentAmount.regionAmount()} / ${goal.targetAmount.regionAmount()} ${goal.currency} (${(progress * 100).toInt()}%)", color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
+                                GoalSources(goal, snapshot)
+                            }
+                        },
+                        trailing = {
+                            // With large text the buttons go under the date instead of breaking their words.
+                            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                                LText(
+                                    when {
+                                        goal.isCompleted -> "Completed"
+                                        goal.currentAmount.minor >= goal.targetAmount.minor -> "Reached"
+                                        else -> goal.targetDate?.let(DateValidation::formatForDisplay) ?: "No date"
+                                    },
+                                    color = Ledgera.colors.muted,
+                                    maxLines = 1,
+                                )
+                                if (!phone) actions()
+                            }
+                        },
+                    )
+                    if (phone) Expanding(actionsShown) { actions() }
+                }
             }
     }
 }
@@ -604,7 +612,7 @@ private fun AssetsCard(
     val localization = LocalAppLocalization.current
     val selected = assets.firstOrNull { it.id == selectedId }
     val phone = LocalPhoneLayout.current
-    val actions: @Composable () -> Unit = {
+    val actions: @Composable (DashboardAsset?) -> Unit = { selected ->
         WhenEditable {
             OutlinedButton(onClick = { selected?.let(onEdit) }, enabled = selected != null) { LText("Edit") }
             OutlinedButton(
@@ -621,27 +629,29 @@ private fun AssetsCard(
         }
     }
     // A phone keeps them under the selected asset: over the list they took room while nothing was selected.
-    SectionCard("Assets", contentSpacing = LedgeraSpacing.xs, actions = if (phone) null else ({ actions() })) {
+    SectionCard("Assets", contentSpacing = LedgeraSpacing.xs, actions = if (phone) null else ({ actions(selected) })) {
             Caption("Review current values, status, and snapshot details for tracked assets")
             if (assets.isEmpty()) EmptyState("No assets yet. Add a deposit, a home or a car to count it in your net worth.")
             val visibleAssets = assets.filter { it.shownIn(category) }
             visibleAssets.forEach { asset ->
                 val row = DashboardRow.Asset(asset.id)
-                AdaptiveRow(
-                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) Ledgera.colors.rowMarked else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == asset.id) viewModel.clearSelection() else viewModel.selectAsset(asset) }.touchRowHeight().padding(LedgeraSpacing.sm),
-                    leading = { Text(asset.name, style = MaterialTheme.typography.titleSmall) },
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("${asset.currentValue.regionAmount()} ${asset.currency}")
-                            LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = LedgeraSpacing.md), color = if (asset.isActive) Ledgera.colors.success else Ledgera.colors.muted)
+                Column {
+                    AdaptiveRow(
+                        Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) Ledgera.colors.rowMarked else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == asset.id) viewModel.clearSelection() else viewModel.selectAsset(asset) }.touchRowHeight().padding(LedgeraSpacing.sm),
+                        leading = { Text(asset.name, style = MaterialTheme.typography.titleSmall) },
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${asset.currentValue.regionAmount()} ${asset.currency}")
+                                LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = LedgeraSpacing.md), color = if (asset.isActive) Ledgera.colors.success else Ledgera.colors.muted)
+                            }
+                        },
+                    )
+                    Expanding(selectedId == asset.id, Modifier.fillMaxWidth()) {
+                        Column((if (phone) Modifier.shownAboveCreateButton() else Modifier).padding(start = LedgeraSpacing.sm, top = LedgeraSpacing.xs, bottom = LedgeraSpacing.xs), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
+                            Text(asset.note.ifBlank { localization.text("No note") }, color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
+                            Caption("Latest snapshot: ${asset.currentSnapshotDate?.let(DateValidation::formatForDisplay) ?: localization.text("No snapshot")}")
+                            if (phone) FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action)) { actions(asset) }
                         }
-                    },
-                )
-                if (selectedId == asset.id) {
-                    Column((if (phone) Modifier.shownAboveCreateButton() else Modifier).padding(start = LedgeraSpacing.sm, bottom = LedgeraSpacing.xs), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
-                        Text(asset.note.ifBlank { localization.text("No note") }, color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
-                        Caption("Latest snapshot: ${asset.currentSnapshotDate?.let(DateValidation::formatForDisplay) ?: localization.text("No snapshot")}")
-                        if (phone) FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action)) { actions() }
                     }
                 }
             }

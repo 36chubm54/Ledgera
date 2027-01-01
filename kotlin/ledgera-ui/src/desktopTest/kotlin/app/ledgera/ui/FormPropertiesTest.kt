@@ -1,5 +1,8 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.layout.positionInRoot
+import kotlin.test.assertTrue
+import kotlin.math.abs
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -132,10 +135,34 @@ internal class FormScene(private val scene: ImageComposeScene) {
     }
 
     fun click(label: String) {
+        press(label)
+        settle()
+    }
+
+    private fun press(label: String) {
         val text = nodes().first { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
         generateSequence(text) { it.parent }.first { SemanticsActions.OnClick in it.config }
             .config[SemanticsActions.OnClick].action!!.invoke()
-        settle()
+    }
+
+    /**
+     * Clicks [label] and checks that the text [below] goes to its new place by steps, not at once.
+     * The scene skips a frame now and then, so a step may be of two. [midway] is called on the way.
+     */
+    fun movesSoftly(label: String, below: String, midway: () -> Unit = {}) {
+        val tops = mutableListOf(topOf(below))
+        press(label)
+        repeat(30) {
+            time += 20
+            scene.render(time * 1_000_000).close()
+            tops += topOf(below)
+            if (it == 3) midway()
+        }
+        val way = abs(tops.last() - tops.first())
+        assertTrue(way > 10f, "$below did not move: $tops")
+        assertTrue(tops.zipWithNext().all { (before, after) -> abs(after - before) < way * 0.55f }, "$below jumped: $tops")
+        val direction = tops.last() - tops.first()
+        assertTrue(tops.zipWithNext().all { (before, after) -> (after - before) * direction >= 0f }, "$below went back: $tops")
     }
 
     fun pressEscape() = press(Key.Escape)
@@ -152,6 +179,10 @@ internal class FormScene(private val scene: ImageComposeScene) {
     fun boundsOf(label: String): Rect =
         nodes().first { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
             .boundsInRoot
+
+    private fun topOf(label: String): Float =
+        nodes().first { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
+            .layoutInfo.coordinates.positionInRoot().y
 
     private fun textFields() = nodes().filter { SemanticsActions.SetText in it.config }
 
