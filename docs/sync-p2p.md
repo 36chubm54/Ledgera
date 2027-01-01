@@ -459,7 +459,8 @@ in the cloud feed such a change is skipped (see `sync-relay.md`).
   different fields (one the amount, the other the category; tags count as
   one field) are merged on every device into the same row: the stamp is
   `<newer>~<older>`, which sorts after both, and the author is the newer
-  one's. Nothing is listed as replaced. Edits of the same field, chains of
+  one's. It goes to that author too, who knows only its own edit. Nothing is
+  listed as replaced. Edits of the same field, chains of
   several unsynced edits and versions from older builds fall back to the
   newer version winning. Two edits that would leave a transfer in the wallet it
   comes from do too.

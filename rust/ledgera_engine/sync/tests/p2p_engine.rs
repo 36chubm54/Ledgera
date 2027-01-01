@@ -1332,6 +1332,52 @@ fn edits_of_different_fields_are_merged() {
     assert!(b.engine.conflicts().unwrap().is_empty());
 }
 
+/// The merge has the stamp of B's later edit in front; B, which asks last, gets
+/// it all the same. One that an earlier build kept to itself goes out once more.
+#[test]
+fn a_merge_reaches_the_author_of_the_later_edit() {
+    for kept_back in [false, true] {
+        let (a, b) = pair("merge-back");
+        let wallet = add_wallet(&a, "Purse");
+        add_record(&a, wallet, "100", "Food", &[]);
+        add_transfer(&a, "10");
+        sync(&a, &b);
+        a.sql(
+            "UPDATE records SET amount_original = 250 WHERE category = 'Food'",
+            &[],
+        );
+        edit_transfer(&a, "900", "2026-12-03");
+        later();
+        b.sql(
+            "UPDATE records SET note = 'weekly' WHERE category = 'Food'",
+            &[],
+        );
+        edit_transfer(&b, "500", "2026-12-10");
+        a.pull_from(&b);
+        if kept_back {
+            // B has read on without it.
+            let last = a.engine.last_lseq().unwrap();
+            b.engine
+                .save_peer(a.engine.device_id(), None, Some(last), None)
+                .unwrap();
+            a.sql(
+                "DELETE FROM sync_state WHERE key = 'merges_sent_again'",
+                &[],
+            );
+            SyncEngine::attach(&a.path).unwrap();
+        }
+        b.pull_from(&a);
+        for device in [&a, &b] {
+            assert_eq!(
+                device.rows("SELECT amount_original, note FROM records WHERE category = 'Food'"),
+                [["250", "weekly"]]
+            );
+            assert_transfer(device, "900", "2026-12-10", 3);
+        }
+        assert_same_and_settled(&a, &b);
+    }
+}
+
 /// The same field edited on both: the later edit wins as before, and the
 /// earlier one is kept among the replaced edits.
 #[test]

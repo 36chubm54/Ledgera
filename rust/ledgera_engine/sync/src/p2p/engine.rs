@@ -88,6 +88,7 @@ const KEPT_EDITS: &str = "SELECT id, table_name, uuid, lost_hlc, lost_payload
 /// of the feed, see [`SyncEngine::settle_transfers`].
 const TRANSFERS_TO_SETTLE: &str = "transfers_to_settle";
 const TRANSFERS_HASHED: &str = "transfers_hashed";
+const MERGES_SENT_AGAIN: &str = "merges_sent_again";
 /// How `hlc::observe` begins its refusal.
 const CLOCK_AHEAD: &str = "a peer's clock%";
 /// Devices that exchange may differ by five minutes, and each was off by them.
@@ -493,6 +494,12 @@ pub fn stamp_device(stamp: &str) -> &str {
     newest.splitn(3, '-').nth(2).unwrap_or_default()
 }
 
+/// Whether `peer` has the version because it made it. A merge with an edit of
+/// its own has the stamp of that edit in front, and is news to it all the same.
+pub(crate) fn made_by(stamp: &str, peer: &str) -> bool {
+    stamp_device(stamp) == peer && !stamp.contains(MERGE_MARK)
+}
+
 /// Joins the stamps of a field-by-field merge: `<newer>~<older>`. Sorts after
 /// the newer stamp, and every device that merges the same two versions
 /// builds the same one.
@@ -783,7 +790,46 @@ impl SyncEngine {
         engine.read_asset_dates_once()?;
         engine.read_peers_once()?;
         engine.hash_transfers_once()?;
+        engine.send_merges_once()?;
         Ok(engine)
+    }
+
+    /// Earlier builds took a merge for a version of the device whose edit was
+    /// the newer one and did not send it there, so that device kept its own. All
+    /// of them enter the journal again; who has them changes nothing.
+    fn send_merges_once(&self) -> P2pResult<()> {
+        if self.state_int(MERGES_SENT_AGAIN)? == 1 {
+            return Ok(());
+        }
+        self.in_captured_tx(|this| {
+            let merges: Vec<String> = this
+                .conn
+                .prepare("SELECT uuid FROM sync_entities WHERE instr(hlc, ?1) > 0 ORDER BY lseq")
+                .map_err(sql_err)?
+                .query_map([MERGE_MARK.to_string()], |row| row.get(0))
+                .map_err(sql_err)?
+                .collect::<Result<_, _>>()
+                .map_err(sql_err)?;
+            for uuid in merges {
+                let lseq = this.next_lseq()?;
+                this.conn
+                    .run(
+                        "UPDATE sync_entities SET lseq = ?1 WHERE uuid = ?2",
+                        (lseq, &uuid),
+                    )
+                    .map_err(sql_err)?;
+            }
+            this.set_state(MERGES_SENT_AGAIN, "1")
+        })
+    }
+
+    /// Never lower than a number given out before, also when the file is an
+    /// older copy put back by hand and its counter has gone back: the others
+    /// remember how far they have read and ask for nothing below that.
+    fn next_lseq(&self) -> P2pResult<i64> {
+        let lseq = self.state_int("lseq")?.max(hlc::wall_ms()) + 1;
+        self.set_last_lseq(lseq)?;
+        Ok(lseq)
     }
 
     /// Transfers journaled before they were merged field by field have no
@@ -1168,11 +1214,7 @@ impl SyncEngine {
             hashes,
             changed,
         } = lineage;
-        // Never lower than a number given out before, also when the file is an
-        // older copy put back by hand and its counter has gone back: the others
-        // remember how far they have read and ask for nothing below that.
-        let lseq = self.state_int("lseq")?.max(hlc::wall_ms()) + 1;
-        self.set_last_lseq(lseq)?;
+        let lseq = self.next_lseq()?;
         self.conn
             .run(
                 "INSERT INTO sync_entities
@@ -1915,7 +1957,7 @@ impl SyncEngine {
         echo_of: Option<&str>,
     ) -> P2pResult<(Vec<Change>, bool)> {
         self.changes_unknown_to(lseq, limit, &|_, stamp| {
-            echo_of.is_some_and(|peer| stamp_device(stamp) == peer)
+            echo_of.is_some_and(|peer| made_by(stamp, peer))
         })
     }
 
