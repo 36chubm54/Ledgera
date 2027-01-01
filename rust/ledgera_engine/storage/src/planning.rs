@@ -2872,8 +2872,12 @@ pub fn debt_delete_payment(
             }
         tx.execute("DELETE FROM debt_payments WHERE id = ?", [payment_id])
             .map_err(sqlite_err)?;
-        let restored_remaining =
-            (debt.remaining_amount_minor + payment.principal_paid_minor).min(debt.total_amount_minor);
+        let restored_remaining = crate::operations::remaining_without_payment_in_tx(
+            tx,
+            debt.id,
+            debt.total_amount_minor,
+            debt.remaining_amount_minor + payment.principal_paid_minor,
+        )?;
         tx.execute(
             "UPDATE debts
              SET remaining_amount_minor = ?, status = ?, closed_at = ?

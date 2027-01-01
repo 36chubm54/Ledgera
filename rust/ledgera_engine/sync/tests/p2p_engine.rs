@@ -13,7 +13,7 @@ use ledgera_engine_storage::{
     StandaloneRecordCreatePayload, TransferCreatePayload, WalletCreatePayload,
     audit_run, create_standalone_record, create_transfer, create_wallet, delete_operations_selection,
     export_full_backup_json, import_full_backup_json,
-    delete_standalone_record, initialize_database, mandatory_confirm_payments,
+    debt_delete_payment, delete_standalone_record, initialize_database, mandatory_confirm_payments,
     mandatory_pending_payments, mandatory_skip_payments, mandatory_template_create,
     mandatory_template_delete, normalize_tag_colors,
 };
@@ -722,6 +722,19 @@ fn a_debt_paid_off_on_two_devices_reports_the_excess() {
     let debt: i64 = a.one("SELECT id FROM debts")[0].parse().unwrap();
     let overpaid = ledgera_engine_storage::debt_overpaid_minor(&a.path).unwrap();
     assert_eq!(overpaid.get(&debt), Some(&10000));
+
+    // The extra payment is deleted, as the Debts tab asks: the other one still covers the debt.
+    let payment: i64 = a.one("SELECT MAX(id) FROM debt_payments")[0].parse().unwrap();
+    let left = debt_delete_payment(&a.path, payment, true).unwrap();
+    assert_eq!((left.remaining_amount_minor, left.status.as_str()), (0, "closed"));
+    assert!(ledgera_engine_storage::debt_overpaid_minor(&a.path).unwrap().is_empty());
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert_eq!(
+            device.one("SELECT remaining_amount_minor, status FROM debts"),
+            vec!["0", "closed"]
+        );
+    }
 }
 
 #[test]

@@ -171,6 +171,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Debts: deleting the extra payment of a debt paid off on two devices ("Overpaid by") no longer opens the debt again. The payments that stay still cover it, from the Debts tab and from Operations.
+- Payments: "Add to records" counts a template in another currency at the rate of the payment's date, as auto-payments do, not at the rate saved when the template was made. Without a rate for that date it says so and adds nothing.
 - Editing an operation: "Save" did nothing after a color was chosen for a new tag. In an operation that already had a tag the color window offered the taken colors as free ones, and the engine refused them; on Android the reason was hidden under the form. The window now knows the colors of all tags, and the form shows why it was not saved.
 - Tags: an operation can have three tags, and a fourth one used to disappear after "Save" without a word. The form now says so and does not save until one is removed.
 - Tags: with two new tags in one operation, the first one no longer takes the color chosen for the second.
