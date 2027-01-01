@@ -1644,7 +1644,7 @@ fn answers(address: &str) -> bool {
 fn peer_busy() -> SyncError {
     ErrorCode::PeerBusy.because("an exchange with this device is already running")
 }
-/// Sent with a 401 when the signature is valid but the device clocks differ.
+
 /// The other device is to take the ledger of this one, which needs `needs`.
 fn check_peer_reads(reads: i64, needs: i64) -> P2pResult<()> {
     if reads < needs {
@@ -1654,6 +1654,7 @@ fn check_peer_reads(reads: i64, needs: i64) -> P2pResult<()> {
     Ok(())
 }
 
+/// Sent with a 401 when the signature is valid but the device clocks differ.
 fn clock_skew() -> SyncError {
     ErrorCode::ClockSkew.because(
         "device clocks differ by more than 5 minutes; set the correct time on both devices",
