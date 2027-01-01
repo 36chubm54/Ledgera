@@ -1,6 +1,7 @@
 package app.ledgera.runtime
 
 import android.util.Log
+import app.ledgera.bridge.NativeLibraryLoader
 import app.ledgera.engine.ledgerSupported
 import app.ledgera.engine.trustRootCertificates
 import app.ledgera.profiles.LedgerProfile
@@ -25,7 +26,10 @@ internal class AndroidLedgerOpener(
     marks = AndroidLedgerMarks(settings, first.ledger),
 ) {
     /** Before the engine's first request; once is enough. */
-    private val certificatesTrusted by lazy { trustRootCertificates(systemCertificates()) }
+    private val certificatesTrusted by lazy {
+        NativeLibraryLoader.ensureAvailable()
+        trustRootCertificates(systemCertificates())
+    }
 
     override fun beforeOpening() = certificatesTrusted
     override fun deviceName(): String = name

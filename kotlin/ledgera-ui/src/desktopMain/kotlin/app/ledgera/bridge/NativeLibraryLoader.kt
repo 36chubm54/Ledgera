@@ -36,6 +36,7 @@ object NativeLibraryLoader {
                 .filter { it.isNotBlank() }
                 .joinToString(System.getProperty("path.separator")),
         )
+        warmUpEngine()
         loaded = true
     }
 
