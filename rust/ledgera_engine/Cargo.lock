@@ -2432,6 +2432,7 @@ dependencies = [
  "flate2",
  "hkdf",
  "hmac 0.12.1",
+ "httpdate",
  "if-addrs",
  "ledgera_engine_core",
  "ledgera_engine_storage",

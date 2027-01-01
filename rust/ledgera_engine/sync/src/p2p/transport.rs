@@ -38,7 +38,7 @@ use std::time::Duration;
 
 use super::P2pResult;
 use super::crypto::{self, GroupKeys};
-use super::engine::{Change, Load, SKIP, SyncEngine, TableCounts, Versions, stamp_device};
+use super::engine::{Change, Load, SKIP, SyncEngine, TableCounts, Versions, made_by};
 use super::http;
 use super::loading::{self, Track};
 use super::schema::PAYLOAD_VERSION;
@@ -1005,6 +1005,8 @@ pub(crate) fn push_counted(
     let Some(mut cursor) = client.push_cursor()? else {
         return Ok(None);
     };
+    // The peer checks the time of a signed request.
+    permit.step(|_| engine.clock_is_right())?;
     let mut total = TableCounts::new();
     let mut gaps = 0;
     // The peer has nothing yet: it writes all of it down at the last page.
@@ -1022,7 +1024,7 @@ pub(crate) fn push_counted(
         // From the start the peer gets its own versions too: it may have lost
         // them (see `Place::read_again`).
         let known = |uuid: &str, stamp: &str| {
-            (!whole && peer_id.is_some_and(|peer| stamp_device(stamp) == peer))
+            (!whole && peer_id.is_some_and(|peer| made_by(stamp, peer)))
                 || brought.get(uuid).is_some_and(|had| had == stamp)
         };
         while more {
@@ -1048,7 +1050,7 @@ pub(crate) fn push_counted(
                 next = change.lseq;
                 size += item_size;
                 wire.push(item);
-                if peer_id.is_none_or(|peer| stamp_device(&change.hlc) != peer) {
+                if peer_id.is_none_or(|peer| !made_by(&change.hlc, peer)) {
                     *sent.entry(change.table.clone()).or_default() += 1;
                 }
             }

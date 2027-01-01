@@ -585,7 +585,7 @@ class AccountViewModelTest {
         val host = FakeHost(running = true, key = true)
         val vm = viewModel(engine, store, host)
         vm.start()
-        kotlinx.coroutines.runBlocking { host.listener!!.onLeaveGroup() }
+        runBlocking { host.listener!!.run { onLeavingGroup(); onGroupLeft(left = true) } }
         assertEquals(1, engine.signOuts)
         assertNull(store.loadDeviceToken())
         assertEquals(AccountStage.SIGNED_OUT, vm.state.value.stage)
@@ -641,11 +641,44 @@ class AccountViewModelTest {
         val host = FakeHost(key = true)
         val vm = viewModel(engine, store, host)
         vm.start()
-        runBlocking { host.listener!!.onLeaveGroup() }
+        runBlocking { host.listener!!.run { onLeavingGroup(); onGroupLeft(left = true) } }
         assertEquals(AccountStage.PROFILE_OFF, vm.state.value.stage)
         assertFalse(store.here || engine.running)
         assertEquals("t1", store.loadDeviceToken())
         assertEquals(0, engine.signOuts)
+    }
+
+    @Test
+    fun theCloudGoesOnWhenTheGroupStayed() {
+        for (others in listOf(true, false)) {
+            val engine = FakeCloudEngine()
+            val store = signedInStore(others = others)
+            val host = FakeHost(running = true, key = true)
+            val vm = viewModel(engine, store, host)
+            vm.start()
+            runBlocking { host.listener!!.onLeavingGroup() }
+            assertFalse(store.here || engine.running)
+            assertEquals(AccountStage.PROFILE_OFF, vm.state.value.stage)
+
+            runBlocking { host.listener!!.onGroupLeft(left = false) }
+            assertTrue(store.here && engine.running)
+            assertEquals(AccountStage.SIGNED_IN, vm.state.value.stage)
+            assertEquals("t1", store.loadDeviceToken())
+            assertEquals(0, engine.signOuts)
+            vm.hold()
+        }
+    }
+
+    @Test
+    fun aProfileWithoutTheCloudStaysWithoutItWhenTheGroupStayed() {
+        val engine = FakeCloudEngine()
+        val store = signedInStore(participates = false, others = true)
+        val host = FakeHost(running = true, key = true)
+        val vm = viewModel(engine, store, host)
+        vm.start()
+        runBlocking { host.listener!!.run { onLeavingGroup(); onGroupLeft(left = false) } }
+        assertEquals(AccountStage.PROFILE_OFF, vm.state.value.stage)
+        assertFalse(store.here || engine.running)
     }
 
     @Test

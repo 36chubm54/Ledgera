@@ -186,8 +186,17 @@ class SyncViewModel(
         host = object : TapPairingHost {
             override suspend fun tellOtherLedgers() = this@SyncViewModel.tellOtherLedgers()
 
+            private var oldKey: String? = null
+
             override suspend fun beforeLeaving() {
-                cloud?.onLeaveGroup()
+                oldKey = groupKey ?: runCatching { engine.syncGroupKey() }.getOrNull()
+                cloud?.onLeavingGroup()
+            }
+
+            override suspend fun afterLeaving(entered: Boolean) {
+                // Whatever broke off: what counts is the group this device is in now.
+                val now = runCatching { engine.syncGroupKey() }.getOrNull()
+                cloud?.onGroupLeft(entered || (now != null && now != oldKey))
             }
 
             override suspend fun paired(groupKey: String, notice: String, unfinished: UnfinishedLoad?) {
@@ -626,8 +635,14 @@ class SyncViewModel(
      * another group or start a new one. Its ledger stays, and nothing changes for the others.
      */
     fun leaveGroup() = launchSafely(busy = true) {
-        cloud?.onLeaveGroup()
-        engine.leaveSyncGroup()
+        cloud?.onLeavingGroup()
+        var left = false
+        try {
+            engine.leaveSyncGroup()
+            left = true
+        } finally {
+            withContext(NonCancellable) { cloud?.onGroupLeft(left) }
+        }
         forgetKey()
         mutableState.update {
             it.copy(

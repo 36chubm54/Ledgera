@@ -177,6 +177,9 @@ pub static TABLES: &[TableSpec] = &[
     },
     TableSpec {
         fks: &[("from_wallet_id", "wallets"), ("to_wallet_id", "wallets")],
+        // As its operations are; what still differs then is settled by
+        // `SyncEngine::settle_transfers`.
+        merge_fields: true,
         ..table("transfers")
     },
     TableSpec {

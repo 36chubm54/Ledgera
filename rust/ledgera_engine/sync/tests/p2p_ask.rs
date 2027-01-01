@@ -328,3 +328,26 @@ fn entries_stay_when_replacing_them_fails_half_way() {
         assert!(!b.status().paired);
     }
 }
+
+/// Whoever asks: the peer checks the time of a request, so both clocks are right.
+#[test]
+fn edits_made_with_a_clock_that_ran_ahead_reach_a_peer() {
+    for own_asks in [true, false] {
+        let (path_a, path_b) = (
+            ledger(&format!("ahead-a-{own_asks}")),
+            ledger(&format!("ahead-b-{own_asks}")),
+        );
+        add_record(&path_a, "Food");
+        let (a, b) = (service(&path_a, "Laptop"), service(&path_b, "Phone"));
+        connect(&b, &a, Want::Take);
+        let ahead = ledgera_engine_sync::p2p::hlc::wall_ms() + 365 * 86_400_000;
+        sql(
+            &path_a,
+            &format!("UPDATE sync_state SET value = '{ahead}' WHERE key = 'hlc_ms'"),
+        );
+        add_record(&path_a, "Taxi");
+        let (own, other) = if own_asks { (&a, &b) } else { (&b, &a) };
+        own.sync_with(other.device_id(), &address(other)).unwrap();
+        assert_eq!(categories(&path_b), ["Food", "Taxi"]);
+    }
+}

@@ -464,6 +464,26 @@ fn synced(name: &str) -> (Relay, [String; 2], [P2pService; 2], [RelayService; 2]
     (relay, [path_a, path_b], [a, b], [cloud_a, cloud_b])
 }
 
+/// The relay tells the time: a device whose clock ran ahead gives its edits new
+/// stamps before they go up.
+#[test]
+fn edits_made_with_a_clock_that_ran_ahead_go_up_with_the_right_time() {
+    let (_relay, [path_a, path_b], _services, [cloud_a, _cloud_b]) = synced("clock-ahead");
+    let ahead = ledgera_engine_sync::p2p::hlc::wall_ms() + 365 * 86_400_000;
+    Connection::open(&path_a)
+        .unwrap()
+        .execute(
+            "UPDATE sync_state SET value = ?1 WHERE key = 'hlc_ms'",
+            [ahead.to_string()],
+        )
+        .unwrap();
+    add_record(&path_a, "Taxi");
+    cloud_a.sync_now().unwrap();
+    wait_for("the record on B", || {
+        categories(&path_b) == ["Groceries", "Taxi"]
+    });
+}
+
 #[test]
 fn a_revoked_device_is_signed_out() {
     let (_relay, _, [a, b], [cloud_a, cloud_b]) = synced("revoke");

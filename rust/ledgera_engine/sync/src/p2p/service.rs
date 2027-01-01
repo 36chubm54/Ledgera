@@ -41,7 +41,7 @@ use super::P2pResult;
 use super::ask::Desk;
 use super::crypto::{self, GroupKeys, KEY_BYTES};
 use super::discovery::{Announcement, Describe, Discovery, MULTICAST_PORT, OnPeer};
-use super::engine::{Load, SyncEngine, TableCounts, stamp_device};
+use super::engine::{Load, SyncEngine, TableCounts, made_by};
 use super::http;
 use super::loading::{self, Loading};
 use super::schema::{PAYLOAD_VERSION, said_to_read};
@@ -922,6 +922,8 @@ impl Shared {
             let engine = SyncEngine::attach(&self.db_path)?;
             engine.notice_older_copy(peer, since)?;
             engine.ingest()?;
+            // The time of the request was checked (`authorized`).
+            engine.clock_is_right()?;
             let echo_of = (!whole).then_some(peer);
             let (changes, has_more) = engine.changes_since(since, limit, echo_of)?;
             let next = changes.last().map_or(since, |change| change.lseq);
@@ -939,7 +941,7 @@ impl Shared {
             self.note_visit(peer, has_more.then_some(0));
             let mut sent = TableCounts::new();
             for change in &changes {
-                if !change.hlc.ends_with("-skip") && stamp_device(&change.hlc) != peer {
+                if !change.hlc.ends_with("-skip") && !made_by(&change.hlc, peer) {
                     *sent.entry(change.table.clone()).or_default() += 1;
                 }
             }

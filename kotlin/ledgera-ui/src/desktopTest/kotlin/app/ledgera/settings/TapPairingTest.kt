@@ -384,6 +384,74 @@ class TapPairingTest {
         assertEquals(1, left.count)
     }
 
+    /** Takes the ledger of the laptop, leaving the group of the tablet; [meanwhile] is done during the load. */
+    private fun leaveForLaptop(meanwhile: (SyncViewModel) -> Unit = {}): LeftGroup {
+        val left = LeftGroup()
+        store.saveGroupKey("old-key")
+        store.setEnabled(true)
+        engine.oldKey = "old-key"
+        engine.look = engine.look.copy(leaves = listOf("Tablet"))
+        val vm = viewModel()
+        vm.start()
+        vm.beginSearch()
+        vm.listen(left)
+        vm.connect(laptop)
+        vm.chooseLedger(SyncAskWant.TAKE)
+        engine.progress = SyncAskProgress.Allowed
+        CoroutineScope(Dispatchers.Unconfined).launch { vm.followAsks() }
+        meanwhile(vm)
+        return left
+    }
+
+    @Test
+    fun theCloudGoesOnWhenTheLoadOfTheNewGroupIsCancelled() {
+        engine.finishGate = CompletableDeferred()
+        val left = leaveForLaptop { vm ->
+            vm.cancelLoad()
+        }
+        assertEquals(1, left.paused)
+        assertEquals(listOf(false), left.ends)
+        assertEquals("old-key", store.loadGroupKey())
+    }
+
+    @Test
+    fun theCloudGoesOnWhenTheNewGroupCannotBeEntered() {
+        engine.finishError = SyncException(SyncErrorCode.OTHER)
+        engine.currentKey = "old-key"
+        assertEquals(listOf(false), leaveForLaptop().ends)
+    }
+
+    @Test
+    fun theCloudStaysOffWhenTheGroupChangedBeforeTheFailure() {
+        engine.finishError = SyncException(SyncErrorCode.OTHER)
+        assertEquals(listOf(true), leaveForLaptop().ends)
+    }
+
+    @Test
+    fun theCloudGoesOnWhenTheGivenLedgerNeverComes() {
+        val left = LeftGroup()
+        var now = 1_000L
+        val host = object : TapPairingHost {
+            override suspend fun tellOtherLedgers() = Unit
+            override suspend fun beforeLeaving() = left.onLeavingGroup()
+            override suspend fun afterLeaving(entered: Boolean) = left.onGroupLeft(entered)
+            override suspend fun paired(groupKey: String, notice: String, unfinished: UnfinishedLoad?) = Unit
+            override suspend fun entering(show: (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> SyncJoinResult) = null
+            override val cancellingLoad = false
+            override suspend fun loadEnded(load: UnfinishedLoad) = Unit
+        }
+        val tap = TapPairing(engine, host, { block -> runBlocking { block() } }, now = { now })
+        engine.question = question(SyncAskWant.GIVE, leaves = listOf("Tablet"))
+        runBlocking { tap.follow() }
+        tap.answer(true)
+        runBlocking { tap.follow() }
+        assertEquals(1 to 0, left.paused to left.ends.size)
+        now += 1_000
+        runBlocking { tap.follow() }
+        assertEquals(listOf(false), left.ends)
+        assertIs<IncomingAsk.Failed>(tap.state.value.incoming)
+    }
+
     @Test
     fun aRefusalAndAnOldBuildAreExplained() {
         val vm = searching()
@@ -455,7 +523,8 @@ class TapPairingTest {
         engine.question = question(SyncAskWant.GIVE, replaces = true, leaves = listOf("Tablet"))
         vm.follow()
         vm.answerAsk(true)
-        assertEquals(1, left.count)
+        // Nothing has come yet: the cloud waits.
+        assertEquals(1 to 0, left.paused to left.ends.size)
         assertIs<IncomingAsk.Receiving>(vm.pairing.value.incoming)
         // Leaving the page does not stop what is under way.
         vm.endSearch()
@@ -465,6 +534,7 @@ class TapPairingTest {
         vm.follow()
         assertNull(vm.pairing.value.incoming)
         assertEquals("given-key", store.loadGroupKey())
+        assertEquals(listOf(true), left.ends)
         assertEquals("Joined the group of Laptop. Your previous entries were saved to copy.json", vm.state.value.notice)
     }
 
@@ -496,7 +566,14 @@ class TapPairingTest {
 
 private class LeftGroup : CloudSyncListener {
     var count = 0
-    override suspend fun onLeaveGroup() { count++ }
+    /** Leaving has begun, and how it ended. */
+    var paused = 0
+    val ends = mutableListOf<Boolean>()
+    override suspend fun onLeavingGroup() { paused++ }
+    override suspend fun onGroupLeft(left: Boolean) {
+        ends += left
+        if (left) count++
+    }
     override suspend fun onRevoked(deviceId: String) = Unit
     override fun onKeyReplaced() = false
 }
@@ -549,6 +626,7 @@ private class AskEngine : LocalSyncEngine {
         finished++
         finishGate?.await()
         if (loadCancelled && takesBack) throw SyncException(SyncErrorCode.LOAD_CANCELLED)
+        finishError?.let { throw it }
         return SyncJoinResult("group-key", "d2", "Laptop", 0, unfinished = unfinished)
     }
     override suspend fun syncLoading() = loading
@@ -556,7 +634,9 @@ private class AskEngine : LocalSyncEngine {
     var oldKey: String? = null
     var takesBack = true
     @Volatile var loadCancelled = false
-    override suspend fun syncGroupKey() = if (loadCancelled) oldKey else "group-key"
+    var finishError: Throwable? = null
+    var currentKey = "group-key"
+    override suspend fun syncGroupKey() = if (loadCancelled) oldKey else currentKey
     override suspend fun cancelSyncLoad() {
         loadCancelled = true
         finishGate?.complete(Unit)

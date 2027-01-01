@@ -353,7 +353,7 @@ private fun MandatoryTemplateRow(
                     Text(template.note, style = MaterialTheme.typography.titleSmall)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                         wallet?.let { WalletBadge(it, 24.dp) }
-                        Text("${template.category.systemDisplayName()} · ${localization.text(template.period)} · ${wallet?.name ?: localization.text("Unknown wallet")}")
+                        Text("${template.category.systemDisplayName()} · ${localization.text(template.period)} · ${wallet?.name?.systemDisplayName() ?: localization.text("Unknown wallet")}")
                     }
                     Caption(if (template.autoPay) "Auto-pay anchor ${DateValidation.formatForDisplay(template.date)}" else "Manual template")
                     template.paymentsFilter?.let { filter ->

@@ -4,9 +4,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use crate::p2p::P2pResult;
+use crate::p2p::transport::MAX_CLOCK_SKEW_S;
 use crate::{ErrorCode, SyncError};
 
 /// Long polls wait up to this; requests get a little more on top.
@@ -178,6 +179,9 @@ pub struct RelayClient {
     agent: ureq::Agent,
     device_token: Option<String>,
     access_token: Mutex<Option<String>>,
+    /// Whether the clocks of the relay and of this device agreed at its last
+    /// answer; `None` before the first one that told the time.
+    clock_agrees: Mutex<Option<bool>>,
 }
 
 impl RelayClient {
@@ -188,6 +192,7 @@ impl RelayClient {
             agent: agent(),
             device_token: None,
             access_token: Mutex::new(None),
+            clock_agrees: Mutex::new(None),
         })
     }
 
@@ -205,6 +210,28 @@ impl RelayClient {
 
     pub fn server(&self) -> &str {
         &self.server
+    }
+
+    /// Whether this device's clock shows the time of the relay, which is asked
+    /// if it has not answered yet.
+    pub(crate) fn clock_agrees(&self) -> P2pResult<bool> {
+        let known = || *self.clock_agrees.lock().unwrap_or_else(|p| p.into_inner());
+        if known().is_none() {
+            self.refresh()?;
+        }
+        Ok(known() == Some(true))
+    }
+
+    fn note_time(&self, date: Option<&str>) {
+        let Some(theirs) = date.and_then(|date| httpdate::parse_http_date(date).ok()) else {
+            return;
+        };
+        let now = SystemTime::now();
+        let apart = now
+            .duration_since(theirs)
+            .unwrap_or_else(|behind| behind.duration());
+        *self.clock_agrees.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(apart.as_secs() <= MAX_CLOCK_SKEW_S.unsigned_abs());
     }
 
     /// One request; `Ok((status, body))` for any HTTP answer.
@@ -246,6 +273,12 @@ impl RelayClient {
         };
         let mut response = result.map_err(|error| network_error(&error))?;
         let status = response.status().as_u16();
+        self.note_time(
+            response
+                .headers()
+                .get("date")
+                .and_then(|date| date.to_str().ok()),
+        );
         let text = response
             .body_mut()
             .with_config()
