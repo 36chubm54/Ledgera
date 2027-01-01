@@ -420,6 +420,22 @@ class TapPairingTest {
     }
 
     @Test
+    fun theDeviceThatCancelledItsLoadIsNoLongerCalledConnected() = runBlocking {
+        val vm = searching()
+        engine.question = question(SyncAskWant.TAKE)
+        vm.follow()
+        engine.question = null
+        vm.answerAsk(true)
+        vm.refreshNow()
+        assertEquals("Connected to Laptop", vm.state.value.notice)
+
+        engine.peerLeft = true
+        vm.refreshNow()
+        assertTrue(vm.state.value.peers.isEmpty())
+        assertNull(vm.state.value.notice)
+    }
+
+    @Test
     fun aLedgerGivenByTheOtherDeviceArrivesAfterwards() {
         val left = LeftGroup()
         val vm = searching()
@@ -531,7 +547,10 @@ private class AskEngine : LocalSyncEngine {
         loadCancelled = true
         finishGate?.complete(Unit)
     }
-    override suspend fun syncPeers() = listOf(SyncPeer("d2", "Laptop", "10.0.0.2:53319", lastSyncAt, online = true))
+    /** The other device cancelled its load and left this one's list. */
+    var peerLeft = false
+    override suspend fun syncPeers() =
+        listOf(SyncPeer("d2", "Laptop", "10.0.0.2:53319", lastSyncAt, online = true)).filterNot { peerLeft }
     override suspend fun syncWithPeer(deviceId: String) = SyncPeerResult(deviceId, "Laptop", 0, retried)
     override suspend fun cancelAsking() { cancelled++ }
     override suspend fun askedToPair() = question

@@ -9,6 +9,7 @@ import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
+import app.ledgera.model.SyncPeer
 import app.ledgera.validation.currentEpochSeconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -349,8 +350,16 @@ internal class TapPairing(
 
 private fun pairedNotice(name: String, result: SyncJoinResult? = null): String = when {
     result?.backupPath != null -> joinedNotice(name, result.backupPath)
-    else -> "Connected to $name"
+    else -> connectedNotice(name)
 }
+
+internal fun connectedNotice(name: String) = "Connected to $name"
+
+internal const val DEVICE_PAIRED_NOTICE = "Device paired"
+
+/** [notice] says that [peer] is connected: untrue once it left, as a device does that cancels its first load. */
+internal fun tellsOf(notice: String, peer: SyncPeer): Boolean =
+    notice == connectedNotice(peer.name) || notice == DEVICE_PAIRED_NOTICE
 
 /** Runs [work] and tells [show] meanwhile how far the ledger it moves has come. */
 internal suspend fun <T> LocalSyncEngine.followingLoad(show: suspend (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> T): T =

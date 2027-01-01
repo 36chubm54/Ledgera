@@ -194,6 +194,37 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun theNoticeOfAPairedDeviceLeavesWithIt() = runBlocking {
+        val engine = FakeSyncEngine()
+        engine.peers += SyncPeer("p1", "Desktop", "10.0.0.3:53319", null, true)
+        val vm = viewModel(engine)
+        vm.enable()
+        vm.openPairing()
+        engine.pairingOpen = false
+        engine.peers += SyncPeer("p2", "Laptop", "10.0.0.2:53319", null, true)
+        vm.refreshNow()
+        assertEquals("Device paired", vm.state.value.notice)
+
+        engine.peers.removeAll { it.deviceId == "p2" }
+        vm.refreshNow()
+        assertNull(vm.state.value.notice)
+    }
+
+    @Test
+    fun aDeviceThatLeavesTakesNoOtherNoticeAway() = runBlocking {
+        val engine = FakeSyncEngine()
+        engine.peers += SyncPeer("p1", "Desktop", "10.0.0.3:53319", null, true)
+        engine.peers += SyncPeer("p2", "Laptop", "10.0.0.2:53319", null, true)
+        val vm = viewModel(engine)
+        vm.enable()
+        vm.join("10.0.0.2:53319", "")
+        assertEquals("Connected to Laptop", vm.state.value.notice)
+        engine.peers.removeAll { it.deviceId == "p1" }
+        vm.refreshNow()
+        assertEquals("Connected to Laptop", vm.state.value.notice)
+    }
+
+    @Test
     fun wrongCodeIsShownAsAFriendlyMessage() {
         val engine = FakeSyncEngine(joinError = SyncException(SyncErrorCode.WRONG_CODE))
         val vm = viewModel(engine)

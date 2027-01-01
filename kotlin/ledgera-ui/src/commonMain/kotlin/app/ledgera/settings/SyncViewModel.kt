@@ -420,7 +420,7 @@ class SyncViewModel(
             mutableState.update { it.copy(loading = null) }
         }
         val notice = when {
-            paired -> "Connected to ${result.peerName}"
+            paired -> connectedNotice(result.peerName)
             else -> joinedNotice(result.peerName, result.backupPath)
         }
         val fingerprint = result.peerFingerprint.takeIf { !paired && it.isNotBlank() }
@@ -757,6 +757,7 @@ class SyncViewModel(
         mutableState.update { current ->
             val pairingClosed = current.pairing != null && !status.pairingOpen
             val newPeer = pairingClosed && peers.size > current.peers.size
+            val gone = current.peers.filter { old -> peers.none { it.deviceId == old.deviceId } }
             current.copy(
                 status = status,
                 pairing = if (status.pairingOpen) current.pairing else null,
@@ -766,7 +767,11 @@ class SyncViewModel(
                 conflicts = conflicts,
                 conflictTotal = conflictTotal,
                 unfinished = current.unfinished?.takeIf { load -> peers.any { it.deviceId == load.deviceId && !load.arrived(it) } },
-                notice = if (newPeer) "Device paired" else current.notice,
+                notice = when {
+                    newPeer -> DEVICE_PAIRED_NOTICE
+                    current.notice != null && gone.any { tellsOf(current.notice, it) } -> null
+                    else -> current.notice
+                },
             )
         }
     }

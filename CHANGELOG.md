@@ -216,6 +216,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync: after the other device cancels its first load, this one no longer keeps saying "Connected to" it.
 - Android: the keyboard closes when a group is joined by address and code. It stayed open over the Sync page.
 - Sync: a deletion of many operations by another device took several times longer than loading them.
 - Sync: after the ledger file was put back by hand from an older copy, entries this device had made later did not come back from the other devices.
