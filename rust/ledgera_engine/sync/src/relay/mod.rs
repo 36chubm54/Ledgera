@@ -360,6 +360,14 @@ fn push_packed(
     Ok(Some(changes.len() as u64))
 }
 
+/// See [`SyncEngine::clock_is_right`]: here the relay is the witness.
+fn right_the_clock(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P2pResult<()> {
+    if link.with_db_lock(|| engine.stamps_run_ahead())? && client.clock_agrees()? {
+        link.with_db_lock(|| engine.clock_is_right())?;
+    }
+    Ok(())
+}
+
 /// Sends this device's changes the relay does not have yet. Nothing more goes
 /// up once `cancelled` says so; the next push goes on from there.
 pub fn push_pending(
@@ -368,6 +376,7 @@ pub fn push_pending(
     client: &RelayClient,
     cancelled: &dyn Fn() -> bool,
 ) -> P2pResult<u64> {
+    right_the_clock(link, engine, client)?;
     sign_out_revoked(link, engine, client)?;
     announce_key(link, engine, client)?;
     let ask = link.with_db_lock(|| -> P2pResult<_> {
@@ -1152,7 +1161,12 @@ impl Shared {
                 &self.client,
                 client::MAX_WAIT_S,
                 &|| self.reads_nothing(),
-            );
+            )
+            .and_then(|outcome| {
+                // What gets new stamps is news for the pusher.
+                right_the_clock(&self.link, &engine, &self.client)?;
+                Ok(outcome)
+            });
             let result = pulled
                 .as_ref()
                 .map(|outcome| RelayExchange {

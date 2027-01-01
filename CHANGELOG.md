@@ -216,6 +216,11 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync: a transfer changed on two devices, the sum on one and the day on the other, keeps both changes. When both changed the same thing, the later edit wins for the transfer, its operations and the commission together. Before, the transfer and its operations could show different sums.
+- Sync: after a clock that ran more than a day ahead is put right, the edits of that device reach the others again. They used to wait there until the wrong date came.
+- Connecting in one tap: when a device that leaves its group does not get into the new one (the load was cancelled or failed, or the ledger never came), the cloud goes on as before. It used to stay off.
+- Operations: with the journal at its top, an operation from another device is seen at once. It used to stand above the visible rows until the list was scrolled.
+- Reports on a phone and payment templates show the name of the main wallet in the language of the app.
 - Sync: an operation whose tag or debt was deleted on this device no longer stays "not applied yet" forever. It comes without the tag or the debt, and both devices show the same.
 - Sync: "Restore mine" on one line of a transfer brings the whole transfer back, with both its operations and the commission. Before, the transfer and its operations could show different sums.
 - Sync: after "Merge" a goal that counted the main wallet goes on counting the wallet with its money, not the main wallet of the other ledger.

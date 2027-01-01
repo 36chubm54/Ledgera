@@ -109,8 +109,10 @@ interface CloudSyncHost {
 
 /** How the group's changes reach the cloud account on this device. */
 interface CloudSyncListener {
-    /** This profile is about to leave the group: the cloud goes off for it too. */
-    suspend fun onLeaveGroup()
+    /** This profile is about to leave the group: the cloud sends and takes nothing until [onGroupLeft]. */
+    suspend fun onLeavingGroup()
+    /** The group was [left], and the cloud goes off for this profile; or it stayed, and the cloud goes on. */
+    suspend fun onGroupLeft(left: Boolean)
     /** A device was revoked: it leaves the account too. */
     suspend fun onRevoked(deviceId: String)
     /** The group has a new key. True when that voids the account's recovery key. */
@@ -248,6 +250,9 @@ class AccountViewModel(
     )
     private var resendJob: Job? = null
     private var starting: Job? = null
+
+    /** The cloud waits for the end of a change of group, see [CloudSyncListener.onLeavingGroup]. */
+    private var paused = false
     private val woken = Channel<Unit>(Channel.CONFLATED)
 
     init {
@@ -257,9 +262,28 @@ class AccountViewModel(
         mutableState.update { it.copy(defaultServer = default, server = server, email = email) }
         host.listen(
             object : CloudSyncListener {
-                override suspend fun onLeaveGroup() {
+                override suspend fun onLeavingGroup() {
                     if (state.value.stage != AccountStage.SIGNED_IN) return
-                    turnOffHere(null)
+                    paused = true
+                    starting?.cancel()
+                    // Written down: an app closed meanwhile must not send the ledger of the new group here.
+                    withContext(storeDispatcher) { store.setParticipates(false) }
+                    stopHere(null)
+                }
+
+                override suspend fun onGroupLeft(left: Boolean) {
+                    val waiting = paused
+                    paused = false
+                    val stage = state.value.stage
+                    if (left) {
+                        // Turned on by hand meanwhile, it is off all the same.
+                        if (waiting && signedIn || stage == AccountStage.SIGNED_IN) turnOffHere(null)
+                    } else if (waiting && stage == AccountStage.PROFILE_OFF) {
+                        withContext(storeDispatcher) { store.setParticipates(true) }
+                        mutableState.update { it.copy(stage = AccountStage.SIGNED_IN) }
+                        // The server may be away: whoever asked does not wait for it.
+                        starting = tasks.launch { startCloudOnceReachable() }
+                    }
                 }
 
                 override suspend fun onRevoked(deviceId: String) {
@@ -350,6 +374,10 @@ class AccountViewModel(
             forgetSignIn(notice ?: "Signed out. Your data stays on this device")
             return
         }
+        stopHere(notice)
+    }
+
+    private suspend fun stopHere(notice: String?) {
         tasks.stopPolling()
         runCatching { engine.stopCloud() }
         runCatching { engine.cloudUnused() }

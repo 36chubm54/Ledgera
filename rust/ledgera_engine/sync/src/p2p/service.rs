@@ -922,6 +922,8 @@ impl Shared {
             let engine = SyncEngine::attach(&self.db_path)?;
             engine.notice_older_copy(peer, since)?;
             engine.ingest()?;
+            // The time of the request was checked (`authorized`).
+            engine.clock_is_right()?;
             let echo_of = (!whole).then_some(peer);
             let (changes, has_more) = engine.changes_since(since, limit, echo_of)?;
             let next = changes.last().map_or(since, |change| change.lseq);

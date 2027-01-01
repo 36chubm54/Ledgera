@@ -16,7 +16,7 @@ use ledgera_engine_storage::{
     mandatory_confirm_payments, mandatory_pending_payments, mandatory_skip_payments,
     mandatory_template_create, mandatory_template_delete, normalize_tag_colors, update_transfer,
 };
-use ledgera_engine_sync::p2p::SyncEngine;
+use ledgera_engine_sync::p2p::{SyncEngine, hlc};
 use rusqlite::{Connection, params_from_iter};
 use std::path::PathBuf;
 
@@ -1987,23 +1987,202 @@ fn a_replaced_edit_of_a_transfer_comes_back_whole() {
     }
 }
 
-/// The operations were merged (A changed the sum, B the day), only the transfer was replaced.
+/// A changed the sum, B the day: both stay, in the transfer and its operations.
+#[test]
+fn a_transfer_edited_on_two_devices_keeps_both_edits() {
+    let (a, b) = pair("transfer-fields");
+    add_transfer(&a, "10");
+    sync(&a, &b);
+    // The first edit of a transfer an earlier build journaled, without hashes.
+    for device in [&a, &b] {
+        device.sql(
+            "UPDATE sync_entities SET fields = '' WHERE table_name = 'transfers'",
+            &[],
+        );
+        device.sql("DELETE FROM sync_state WHERE key = 'transfers_hashed'", &[]);
+        SyncEngine::attach(&device.path).unwrap();
+    }
+    edit_transfer(&a, "900", "2026-12-03");
+    later();
+    edit_transfer(&b, "500", "2026-12-10");
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert_transfer(device, "900", "2026-12-10", 3);
+        assert!(device.engine.conflicts().unwrap().is_empty());
+    }
+    assert_same_and_settled(&a, &b);
+}
+
+/// The commission alone could be merged: it goes with the transfer all the same.
+#[test]
+fn a_transfer_replaced_as_a_whole_takes_its_commission_along() {
+    for a_is_later in [false, true] {
+        let (a, b) = pair("transfer-commission");
+        add_transfer(&a, "10");
+        sync(&a, &b);
+        let edit_a = || edit_transfer(&a, "900", "2026-12-10");
+        let edit_b = || edit_transfer(&b, "700", "2026-12-03");
+        if a_is_later {
+            edit_b();
+            later();
+            edit_a();
+        } else {
+            edit_a();
+            later();
+            edit_b();
+        }
+        sync(&a, &b);
+        let (amount, date) = if a_is_later {
+            ("900", "2026-12-10")
+        } else {
+            ("700", "2026-12-03")
+        };
+        for device in [&a, &b] {
+            assert_transfer(device, amount, date, 3);
+        }
+        assert_same_and_settled(&a, &b);
+    }
+}
+
+/// An edit of a build that does not merge transfers.
+fn edit_transfer_in_an_older_build(device: &Device, amount: &str, date: &str) {
+    edit_transfer(device, amount, date);
+    device.engine.ingest().unwrap();
+    device.sql(
+        "UPDATE sync_entities SET changed = '', fields = '' WHERE table_name = 'transfers'",
+        &[],
+    );
+}
+
+/// Its operations were merged (A changed the sum, B the day), the transfer was replaced.
 #[test]
 fn a_transfer_replaced_alone_takes_its_merged_operations_along() {
     let (a, b) = pair("transfer-merged");
     add_transfer(&a, "10");
     sync(&a, &b);
-    edit_transfer(&a, "900", "2026-12-03");
+    edit_transfer_in_an_older_build(&a, "900", "2026-12-03");
     later();
-    edit_transfer(&b, "500", "2026-12-10");
+    edit_transfer_in_an_older_build(&b, "500", "2026-12-10");
     sync(&a, &b);
+    for device in [&a, &b] {
+        assert_transfer(device, "500", "2026-12-10", 3);
+    }
+    assert_same_and_settled(&a, &b);
     let listed = a.engine.conflicts().unwrap();
-    assert_eq!(listed.len(), 1);
+    // The transfer, and its sides with it.
+    assert_eq!(listed.len(), 3);
     a.engine.restore_conflict(listed[0].id).unwrap();
     sync(&a, &b);
     for device in [&a, &b] {
         assert_transfer(device, "900", "2026-12-03", 3);
     }
+}
+
+/// A moves the source to a wallet, B the target to the same one.
+#[test]
+fn a_transfer_never_ends_in_the_wallet_it_comes_from() {
+    let (a, b) = pair("transfer-wallets");
+    add_transfer(&a, "");
+    add_wallet(&a, "Safe");
+    sync(&a, &b);
+    let moved = |device: &Device, from: &str, to: &str| {
+        update_transfer(
+            &device.path,
+            transfer_id(device),
+            &TransferUpdatePayload {
+                from_wallet_id: wallet_id(device, from),
+                to_wallet_id: wallet_id(device, to),
+                date: "2026-12-03".to_owned(),
+                amount: "500".to_owned(),
+                currency: "KZT".to_owned(),
+                note: String::new(),
+            },
+        )
+        .unwrap();
+    };
+    moved(&a, "Safe", "Cash");
+    later();
+    moved(&b, "Card", "Safe");
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert_eq!(
+            device
+                .rows("SELECT r.type, w.name FROM records r JOIN wallets w ON w.id = r.wallet_id"),
+            [["expense", "Card"], ["income", "Safe"]]
+        );
+        assert_transfer(device, "500", "2026-12-03", 2);
+    }
+    assert_same_and_settled(&a, &b);
+}
+
+/// What a clock a year ahead leaves behind after any edit.
+fn run_ahead(device: &Device) {
+    let ahead = hlc::wall_ms() + 365 * 86_400_000;
+    device.sql(
+        "UPDATE sync_state SET value = ?1 WHERE key = 'hlc_ms'",
+        &[&ahead.to_string()],
+    );
+}
+
+#[test]
+fn edits_made_with_a_clock_that_ran_ahead_arrive_once_it_is_right() {
+    let (a, b) = pair("clock-ahead");
+    let card = add_wallet(&a, "Card");
+    let gone = add_record(&a, card, "50", "Gone", &[]);
+    add_record(&a, card, "60", "Kept", &[]);
+    sync(&a, &b);
+    run_ahead(&a);
+    delete_standalone_record(&a.path, gone).unwrap();
+    add_record(&a, card, "100", "Food", &["trip"]);
+    a.sql(
+        "UPDATE records SET amount_original = 70 WHERE category = 'Kept'",
+        &[],
+    );
+    sync(&a, &b);
+    assert!(b.engine.pending_summary().unwrap().1 > 0);
+
+    a.engine.clock_is_right().unwrap();
+    assert!(!a.engine.stamps_run_ahead().unwrap());
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert_eq!(
+            device.rows("SELECT category, amount_original FROM records"),
+            [["Food", "100"], ["Kept", "70"]]
+        );
+        assert!(device.engine.conflicts().unwrap().is_empty());
+    }
+    // The old versions do not wait for their day any more.
+    assert_same_and_settled(&a, &b);
+
+    // Later edits of both go on as usual.
+    later();
+    b.sql(
+        "UPDATE records SET amount_original = 80 WHERE category = 'Kept'",
+        &[],
+    );
+    sync(&a, &b);
+    assert_eq!(
+        a.rows("SELECT amount_original FROM records WHERE category = 'Kept'"),
+        [["80"]]
+    );
+}
+
+/// A clock less than a day ahead: the peers take such stamps, nothing to do.
+#[test]
+fn a_clock_a_little_ahead_is_left_alone() {
+    let (a, _) = pair("clock-little");
+    add_wallet(&a, "Card");
+    a.engine.ingest().unwrap();
+    let soon = (hlc::wall_ms() + 3_600_000).to_string();
+    a.sql(
+        "UPDATE sync_state SET value = ?1 WHERE key = 'hlc_ms'",
+        &[&soon],
+    );
+    a.engine.clock_is_right().unwrap();
+    assert_eq!(
+        a.one("SELECT value FROM sync_state WHERE key = 'hlc_ms'"),
+        [soon]
+    );
 }
 
 #[test]

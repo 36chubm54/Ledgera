@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,6 +116,24 @@ internal suspend fun ScrollState.revealCentered(page: LayoutCoordinates, row: La
     val bounds = page.localBoundingBoxOf(row, clipBounds = false)
     if (bounds.top >= 0f && bounds.bottom <= page.size.height) return
     animateScrollTo((value + bounds.top - (page.size.height - bounds.height) / 2).roundToInt())
+}
+
+/**
+ * A list keeps its place by the row at the top of the screen, so a row that arrives above it, from
+ * another device for one, would stay out of sight. A list that stands at its very top stays there
+ * when its first row, [first], changes; one scrolled down keeps its place.
+ */
+@Composable
+internal fun StayAtTop(list: LazyListState, first: Any?) {
+    val shown = remember(list) { arrayOf(first) }
+    // Before the list is laid out with the new rows.
+    SideEffect {
+        if (shown[0] == first) return@SideEffect
+        shown[0] = first
+        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 && !list.isScrollInProgress) {
+            list.requestScrollToItem(0)
+        }
+    }
 }
 
 /** Fades the flash in, holds it and fades it out: one flash of a saved row. */

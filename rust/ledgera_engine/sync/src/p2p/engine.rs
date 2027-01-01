@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 use ledgera_engine_core::convert_minor_units_by_rate_ratio;
@@ -84,6 +84,14 @@ const CONFLICT_RETENTION: &str = "-30 days";
 /// The listed replaced edits, for [`KeptEdit::from_row`].
 const KEPT_EDITS: &str = "SELECT id, table_name, uuid, lost_hlc, lost_payload
      FROM sync_conflicts WHERE dismissed_at IS NULL";
+/// Transfers that two devices changed without seeing each other, until the end
+/// of the feed, see [`SyncEngine::settle_transfers`].
+const TRANSFERS_TO_SETTLE: &str = "transfers_to_settle";
+const TRANSFERS_HASHED: &str = "transfers_hashed";
+/// How `hlc::observe` begins its refusal.
+const CLOCK_AHEAD: &str = "a peer's clock%";
+/// Devices that exchange may differ by five minutes, and each was off by them.
+const CLOCKS_DIFFER_MS: i64 = 10 * 60 * 1000;
 /// An edit of a transfer stamps its entries one after the other.
 const SAME_STEP_MS: i64 = 2000;
 
@@ -463,6 +471,9 @@ const ENTITY_COLUMNS: &[(&str, &str)] = &[
     ("changed", "TEXT NOT NULL DEFAULT ''"),
 ];
 
+/// When a change was held back here (ms), 0 before this was written down.
+const PENDING_COLUMNS: &[(&str, &str)] = &[("parked_ms", "INTEGER NOT NULL DEFAULT 0")];
+
 fn add_missing_columns(conn: &Connection, table: &str, wanted: &[(&str, &str)]) -> P2pResult<()> {
     let existing = column_names(conn, table)?;
     for (column, definition) in wanted {
@@ -737,6 +748,7 @@ impl SyncEngine {
         add_missing_columns(&conn, "sync_peers", PEER_COLUMNS)?;
         add_missing_columns(&conn, "sync_conflicts", CONFLICT_COLUMNS)?;
         add_missing_columns(&conn, "sync_entities", ENTITY_COLUMNS)?;
+        add_missing_columns(&conn, "sync_pending", PENDING_COLUMNS)?;
         let device_id = hlc::device_id(&conn)?;
         let mut columns = HashMap::new();
         let mut child_columns = HashMap::new();
@@ -770,7 +782,48 @@ impl SyncEngine {
         };
         engine.read_asset_dates_once()?;
         engine.read_peers_once()?;
+        engine.hash_transfers_once()?;
         Ok(engine)
+    }
+
+    /// Transfers journaled before they were merged field by field have no
+    /// hashes, and what their next edit changes could not be told.
+    fn hash_transfers_once(&self) -> P2pResult<()> {
+        if self.state_int(TRANSFERS_HASHED)? == 1 {
+            return Ok(());
+        }
+        let spec = schema::spec("transfers").ok_or("unknown table")?;
+        let uuids: Vec<String> = self
+            .conn
+            .prepare(
+                "SELECT t.uuid FROM transfers t JOIN sync_entities e ON e.uuid = t.uuid
+                 WHERE e.deleted = 0 AND e.hlc = t.updated_at AND COALESCE(e.fields, '') = ''",
+            )
+            .map_err(sql_err)?
+            .query_map([], |row| row.get(0))
+            .map_err(sql_err)?
+            .collect::<Result<_, _>>()
+            .map_err(sql_err)?;
+        let tx = self.conn.unchecked_transaction().map_err(sql_err)?;
+        for uuid in uuids {
+            let Some(row) = self.row_by_uuid(spec, &uuid)? else {
+                continue;
+            };
+            let hashes = encode_hashes(&field_hashes(&self.encode(spec, &row)?));
+            // Edited since: these are not the fields of the journaled version.
+            tx.execute(
+                "UPDATE sync_entities SET fields = ?1 WHERE uuid = ?2
+                    AND hlc = (SELECT updated_at FROM transfers WHERE uuid = ?2)",
+                (&hashes, &uuid),
+            )
+            .map_err(sql_err)?;
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?1, '1')",
+            [TRANSFERS_HASHED],
+        )
+        .map_err(sql_err)?;
+        tx.commit().map_err(sql_err)
     }
 
     /// Earlier builds did not check which device of the group answered at a
@@ -1201,6 +1254,82 @@ impl SyncEngine {
                 .map_err(sql_err)?;
             count += this.enroll_unknown_rows()?;
             Ok(count)
+        })
+    }
+
+    /// Whether this device gave out stamps that its peers refuse: its clock was
+    /// more than a day ahead, or is now behind by as much.
+    pub fn stamps_run_ahead(&self) -> P2pResult<bool> {
+        Ok(self.state_int("hlc_ms")? > hlc::wall_ms() + hlc::MAX_DRIFT_MS)
+    }
+
+    /// Another device or the cloud server has just shown that the clock of this
+    /// device is right. If it ran ahead before, stamps would stay there for as
+    /// long, and peers would take none of the edits: what was stamped so gets
+    /// new stamps in the same order, and the clock goes on from now.
+    ///
+    /// Never without such a witness: a clock that is behind looks the same from
+    /// here, and edits with its stamps would lose to the versions they change.
+    pub fn clock_is_right(&self) -> P2pResult<()> {
+        if !self.stamps_run_ahead()? {
+            return Ok(());
+        }
+        self.ingest()?;
+        self.in_tx(|this| {
+            if !this.journal_is_complete()? {
+                // Edited this very moment: the next exchange sees to it.
+                return Ok(());
+            }
+            let now = hlc::wall_ms();
+            let limit = format!("{:013}", now + hlc::MAX_DRIFT_MS);
+            type Entry = (String, String, bool, String, String, String);
+            let ahead: Vec<Entry> = this
+                .conn
+                .prepare(
+                    "SELECT uuid, table_name, deleted, base, fields, changed FROM sync_entities
+                     WHERE hlc > ?1 ORDER BY hlc",
+                )
+                .map_err(sql_err)?
+                .query_map([&limit], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get::<_, i64>(2)? != 0,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                })
+                .map_err(sql_err)?
+                .collect::<Result<_, _>>()
+                .map_err(sql_err)?;
+            this.set_state("hlc_ms", &now.to_string())?;
+            this.set_state("hlc_counter", "0")?;
+            for (uuid, table, deleted, base, hashes, changed) in ahead {
+                let Some(spec) = schema::spec(&table) else {
+                    continue;
+                };
+                let stamp = hlc::tick(&this.conn, now)?;
+                if !deleted {
+                    this.conn
+                        .run(
+                            &format!(
+                                "UPDATE {} SET updated_at = ?1, updated_by = ?2 WHERE uuid = ?3",
+                                spec.name
+                            ),
+                            (&stamp, &this.device_id, &uuid),
+                        )
+                        .map_err(sql_err)?;
+                }
+                // Still made from the version it was made from.
+                let lineage = Lineage {
+                    base: &base,
+                    hashes: &hashes,
+                    changed: &changed,
+                };
+                this.journal(spec.name, &uuid, &stamp, deleted, lineage)?;
+            }
+            Ok(())
         })
     }
 
@@ -2076,6 +2205,7 @@ impl SyncEngine {
         let now = hlc::wall_ms();
         let report = self.in_tx(|this| {
             let mut report = ApplyReport::default();
+            let had_pending = this.pending_count()? > 0;
             for change in changes {
                 let change = change?;
                 let change = change.as_ref();
@@ -2085,6 +2215,9 @@ impl SyncEngine {
                     // the page still applies and the cursor moves on.
                     report.add(this.park(change, &reason.detail)?);
                     continue;
+                }
+                if had_pending {
+                    this.forget_overtaken(change)?;
                 }
                 let status = this.apply_one(change)?;
                 report.add_change(status, &change.table);
@@ -2122,13 +2255,17 @@ impl SyncEngine {
     /// deleted tag nor the deleted debt, and a payment goes with its debt.
     /// Returns what took effect, by table.
     pub fn settle_waiting(&self) -> P2pResult<TableCounts> {
-        if self.pending_count()? == 0 {
+        let in_doubt = self.transfers_to_settle()?;
+        if self.pending_count()? == 0 && in_doubt.is_empty() {
             return Ok(TableCounts::new());
         }
         self.settling.set(true);
         let settled = self.in_tx(|this| {
             let mut report = ApplyReport::default();
             this.retry_pending(&mut report)?;
+            // What waited until now may have brought more of them.
+            let in_doubt = this.transfers_to_settle()?;
+            this.settle_transfers(&in_doubt, &mut report)?;
             this.recompute_derived(true, true)?;
             Ok(report.received_by_table)
         });
@@ -2138,6 +2275,159 @@ impl SyncEngine {
             advance_ledger_revision(&self.db_path);
         }
         Ok(settled)
+    }
+
+    fn transfers_to_settle(&self) -> P2pResult<BTreeSet<String>> {
+        Ok(self
+            .state_text(TRANSFERS_TO_SETTLE)?
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default())
+    }
+
+    /// Two devices changed a transfer or its operations without seeing each
+    /// other. Each entry has found its version, but not always the same way:
+    /// fields of one may be merged where another was replaced as a whole. The
+    /// transfer decides, and its operations say what it says.
+    fn settle_transfers(
+        &self,
+        in_doubt: &BTreeSet<String>,
+        report: &mut ApplyReport,
+    ) -> P2pResult<()> {
+        if in_doubt.is_empty() {
+            return Ok(());
+        }
+        let transfers = schema::spec("transfers").ok_or("unknown table")?;
+        let records = schema::spec("records").ok_or("unknown table")?;
+        for transfer in in_doubt {
+            let Some(row) = self.row_by_uuid(transfers, transfer)? else {
+                continue;
+            };
+            let main = self.encode(transfers, &row)?;
+            for uuid in self.operations_of(transfer)? {
+                let Some(row) = self.row_by_uuid(records, &uuid)? else {
+                    continue;
+                };
+                let now = self.encode(records, &row)?;
+                let mut wanted = now.clone();
+                let side = follow_transfer(&mut wanted, &main)?;
+                // The base amount of a commission is only a consequence.
+                let same = if side.is_some() {
+                    wanted == now
+                } else {
+                    ["date", "wallet_id", "rate_at_operation_text"]
+                        .iter()
+                        .all(|column| wanted["fields"][column] == now["fields"][column])
+                };
+                if same {
+                    continue;
+                }
+                wanted["by"] = Value::String(self.device_id.clone());
+                let change = Change {
+                    table: records.name.to_owned(),
+                    uuid: uuid.clone(),
+                    hlc: hlc::tick(&self.conn, hlc::wall_ms())?,
+                    deleted: false,
+                    payload: Some(wanted),
+                    lseq: 0,
+                    base: row
+                        .get("updated_at")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    changed: None,
+                };
+                report.add_change(
+                    self.apply_upsert(records, &uuid, &change, Some(row))?,
+                    records.name,
+                );
+            }
+        }
+        self.set_state(TRANSFERS_TO_SETTLE, "[]")
+    }
+
+    /// The operations of a transfer, its commission too.
+    fn operations_of(&self, transfer: &str) -> P2pResult<Vec<String>> {
+        self.conn
+            .prepare_cached(
+                "SELECT r.uuid FROM records r JOIN transfers t
+                     ON r.transfer_id = t.id OR r.note = ?2 || t.id || ']'
+                 WHERE t.uuid = ?1",
+            )
+            .map_err(sql_err)?
+            .query_map([transfer, TRANSFER_MARKER], |row| row.get(0))
+            .map_err(sql_err)?
+            .collect::<Result<_, _>>()
+            .map_err(sql_err)
+    }
+
+    /// Notes the transfer of a version made without seeing the one held here.
+    fn doubt_transfer(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        local: &Row,
+        change: &Change,
+    ) -> P2pResult<()> {
+        let Some(transfer) = change
+            .payload
+            .as_ref()
+            .and_then(|payload| transfer_named_by(spec.name, uuid, payload))
+        else {
+            return Ok(());
+        };
+        let held = local
+            .get("updated_at")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if merges(held, &change.hlc) || change.base.as_deref() == Some(held) {
+            return Ok(());
+        }
+        let made_from: Option<String> = self
+            .conn
+            .one(
+                "SELECT base FROM sync_entities WHERE uuid = ?1",
+                [uuid],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        if made_from.as_ref() == Some(&change.hlc) {
+            return Ok(());
+        }
+        let mut in_doubt = self.transfers_to_settle()?;
+        if in_doubt.insert(self.resolve_alias(&transfer)?) {
+            let text = serde_json::to_string(&in_doubt).map_err(|error| error.to_string())?;
+            self.set_state(TRANSFERS_TO_SETTLE, &text)?;
+        }
+        Ok(())
+    }
+
+    /// A version held back for its stamp, when its author has sent another
+    /// since: it put its clock right (see `clock_is_right`). Left here, the old
+    /// one would take its place once its time comes.
+    fn forget_overtaken(&self, change: &Change) -> P2pResult<()> {
+        let held: Option<(String, i64)> = self
+            .conn
+            .one(
+                "SELECT change, parked_ms FROM sync_pending WHERE uuid = ?1 AND reason LIKE ?2",
+                [change.uuid.as_str(), CLOCK_AHEAD],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        let Some((held, parked_ms)) = held else {
+            return Ok(());
+        };
+        let same_author = serde_json::from_str::<Change>(&held)
+            .is_ok_and(|held| stamp_device(&held.hlc) == stamp_device(&change.hlc));
+        // Not one from before that another device hands on.
+        let later = hlc::Timestamp::parse(&change.hlc)
+            .is_ok_and(|stamp| stamp.millis + CLOCKS_DIFFER_MS > parked_ms);
+        if same_author && later {
+            self.conn
+                .run("DELETE FROM sync_pending WHERE uuid = ?1", [&change.uuid])
+                .map_err(sql_err)?;
+        }
+        Ok(())
     }
 
     fn retry_pending(&self, report: &mut ApplyReport) -> P2pResult<()> {
@@ -2180,8 +2470,9 @@ impl SyncEngine {
         let text = serde_json::to_string(change).map_err(|error| error.to_string())?;
         self.conn
             .run(
-                "INSERT OR REPLACE INTO sync_pending (uuid, change, reason) VALUES (?1, ?2, ?3)",
-                (&change.uuid, text, reason),
+                "INSERT OR REPLACE INTO sync_pending (uuid, change, reason, parked_ms)
+                 VALUES (?1, ?2, ?3, ?4)",
+                (&change.uuid, text, reason, hlc::wall_ms()),
             )
             .map_err(sql_err)?;
         Ok(Status::Parked)
@@ -2267,6 +2558,9 @@ impl SyncEngine {
             && local_hlc.as_ref().is_none_or(|current| known > *current)
         {
             local_hlc = Some(known);
+        }
+        if let Some(local) = &local {
+            self.doubt_transfer(spec, &uuid, local, change)?;
         }
         if let Some(local) = &local
             && let Some(merged) = self.merge_fields(spec, &uuid, local, change)?
@@ -2828,6 +3122,12 @@ impl SyncEngine {
             } else if let Some(value) = payload.get("fields").and_then(|fields| fields.get(name)) {
                 merged["fields"][name] = value.clone();
             }
+        }
+        // One moved the money out of a wallet, the other into it.
+        if spec.name == "transfers"
+            && merged["fields"]["from_wallet_id"] == merged["fields"]["to_wallet_id"]
+        {
+            return Ok(None);
         }
         let theirs_newer = change.hlc.as_str() > local_hlc;
         let (newer, older) = if theirs_newer {
@@ -3840,20 +4140,8 @@ impl SyncEngine {
             Some(edit) => edit.payload.clone(),
             None => current("transfers", transfer)?.ok_or_else(restore_deleted)?,
         };
-        let here: Vec<String> = self
-            .conn
-            .prepare(
-                "SELECT r.uuid FROM records r JOIN transfers t
-                     ON r.transfer_id = t.id OR r.note = ?2 || t.id || ']'
-                 WHERE t.uuid = ?1",
-            )
-            .map_err(sql_err)?
-            .query_map([transfer, TRANSFER_MARKER], |row| row.get(0))
-            .map_err(sql_err)?
-            .collect::<Result<_, _>>()
-            .map_err(sql_err)?;
         let mut operations: BTreeMap<String, Value> = BTreeMap::new();
-        for uuid in here {
+        for uuid in self.operations_of(transfer)? {
             if let Some(payload) = current("records", &uuid)? {
                 operations.insert(uuid, payload);
             }
@@ -3996,8 +4284,8 @@ impl SyncEngine {
     pub fn pending_summary(&self) -> P2pResult<(i64, i64)> {
         self.conn
             .query_row(
-                "SELECT COUNT(*), COALESCE(SUM(reason LIKE 'a peer''s clock%'), 0) FROM sync_pending",
-                [],
+                "SELECT COUNT(*), COALESCE(SUM(reason LIKE ?1), 0) FROM sync_pending",
+                [CLOCK_AHEAD],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(sql_err)

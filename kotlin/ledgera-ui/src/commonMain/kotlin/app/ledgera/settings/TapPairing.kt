@@ -13,6 +13,7 @@ import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPeer
 import app.ledgera.validation.currentEpochSeconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** This device asks another one: the tap on a device found nearby. */
 sealed interface OutgoingAsk {
@@ -98,6 +100,9 @@ internal interface TapPairingHost {
     /** This device is about to leave its devices for another group. */
     suspend fun beforeLeaving()
 
+    /** After [beforeLeaving]: the other group was [entered], or nothing came of it. */
+    suspend fun afterLeaving(entered: Boolean)
+
     /** The two are in one group now, with [groupKey]. */
     suspend fun paired(groupKey: String, notice: String, unfinished: UnfinishedLoad? = null)
 
@@ -133,6 +138,9 @@ internal class TapPairing(
 
     /** Until when the ledger of a device allowed here may still arrive (Unix s); 0 = none is due. */
     private var receivingUntil = 0L
+
+    /** The ledger due then takes this device out of its group. */
+    private var leavesForGiven = false
 
     /** Sync has to keep running for what is under way. */
     val busy: Boolean
@@ -199,14 +207,33 @@ internal class TapPairing(
     }
 
     private suspend fun finish(name: String, leaves: List<String>, gives: Boolean) {
-        if (leaves.isNotEmpty()) host.beforeLeaving()
-        val result = host.entering(::showSent) { finishAsking() } ?: return outgoing(null)
+        val result = leaving(leaves) { host.entering(::showSent) { finishAsking() } } ?: return outgoing(null)
         try {
             val unfinished = UnfinishedLoad(result.peerDeviceId, name, gives, host.cancellingLoad).takeIf { result.unfinished }
             host.paired(result.groupKey, pairedNotice(name, result), unfinished)
         } finally {
             outgoing(null)
         }
+    }
+
+    private suspend fun leaving(leaves: List<String>, enter: suspend () -> SyncJoinResult?): SyncJoinResult? {
+        if (leaves.isEmpty()) return enter()
+        host.beforeLeaving()
+        var result: SyncJoinResult? = null
+        try {
+            result = enter()
+            return result
+        } finally {
+            withContext(NonCancellable) { host.afterLeaving(entered = result != null) }
+        }
+    }
+
+    /** The ledger allowed to come is here ([entered]), or will not come any more. */
+    private suspend fun receivingEnds(entered: Boolean) {
+        receivingUntil = 0
+        if (!leavesForGiven) return
+        leavesForGiven = false
+        withContext(NonCancellable) { host.afterLeaving(entered) }
     }
 
     private fun showSent(loading: SyncLoading) = mutableState.update { current ->
@@ -226,7 +253,10 @@ internal class TapPairing(
                 val given = allow && asked.want == SyncAskWant.GIVE
                 if (given) {
                     host.tellOtherLedgers()
-                    if (asked.leaves.isNotEmpty()) host.beforeLeaving()
+                    if (asked.leaves.isNotEmpty()) {
+                        leavesForGiven = true
+                        host.beforeLeaving()
+                    }
                     receivingUntil = now() + RECEIVING_SECONDS
                 }
                 val key = engine.answerAsked(asked.id, allow)
@@ -235,7 +265,7 @@ internal class TapPairing(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                receivingUntil = 0
+                receivingEnds(entered = false)
                 incoming(if (allow) IncomingAsk.Failed(asked.name, reason(error)) else null)
             }
         }
@@ -271,21 +301,21 @@ internal class TapPairing(
             if (result != null) {
                 try {
                     mutableState.update { it.copy(arriving = true) }
+                    receivingEnds(entered = true)
                     host.paired(result.groupKey, pairedNotice(result.peerName, result))
-                    receivingUntil = 0
                     if (followArriving()) host.loadEnded(UnfinishedLoad(result.peerDeviceId, result.peerName))
                 } finally {
                     mutableState.update { it.copy(arriving = false) }
                 }
                 hideIncoming()
             } else if (now() >= receivingUntil) {
-                receivingUntil = 0
+                receivingEnds(entered = false)
                 incoming(IncomingAsk.Failed(name, syncErrorText(SyncErrorCode.ASK_EXPIRED)))
             }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            receivingUntil = 0
+            receivingEnds(entered = false)
             incoming(IncomingAsk.Failed(name, reason(error)))
         }
     }

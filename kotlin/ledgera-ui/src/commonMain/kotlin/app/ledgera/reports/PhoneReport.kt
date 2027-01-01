@@ -97,7 +97,7 @@ private fun PhoneTransferRow(row: ReportTransferRow, text: AppLocalization) {
         text.text("Error: ${row.integrityMessage}").takeIf { row.integrityStatus != "ok" },
     )
     PhoneReportRow(
-        "${row.fromWalletName} → ${row.toWalletName}",
+        "${row.fromWalletName.systemDisplayName()} → ${row.toWalletName.systemDisplayName()}",
         sent,
         MaterialTheme.colorScheme.onSurface,
         details.joinToString(" · "),

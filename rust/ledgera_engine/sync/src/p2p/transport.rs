@@ -1005,6 +1005,8 @@ pub(crate) fn push_counted(
     let Some(mut cursor) = client.push_cursor()? else {
         return Ok(None);
     };
+    // The peer checks the time of a signed request.
+    permit.step(|_| engine.clock_is_right())?;
     let mut total = TableCounts::new();
     let mut gaps = 0;
     // The peer has nothing yet: it writes all of it down at the last page.

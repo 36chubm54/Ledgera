@@ -24,6 +24,8 @@ if-addrs = "0.16"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 # HTTPS to the cloud relay: rustls with ring (as above), certificates checked by
 # the operating system, as in the updater.
+# The time of the relay, in the headers of its answers.
+httpdate = "1"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier", "json"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto"] }
 

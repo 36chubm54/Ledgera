@@ -455,13 +455,27 @@ in the cloud feed such a change is skipped (see `sync-relay.md`).
 - **Edits of different fields.** Each journaled record version keeps short
   hashes of its fields (`sync_entities.fields`, about 140 bytes) and the
   fields it changed relative to its base (`changed`, sent sealed with the
-  change). Two record versions made from the same base that changed
+  change). Two versions of a record or a transfer made from the same base that changed
   different fields (one the amount, the other the category; tags count as
   one field) are merged on every device into the same row: the stamp is
   `<newer>~<older>`, which sorts after both, and the author is the newer
   one's. Nothing is listed as replaced. Edits of the same field, chains of
   several unsynced edits and versions from older builds fall back to the
-  newer version winning.
+  newer version winning. Two edits that would leave a transfer in the wallet it
+  comes from do too.
+- **A transfer and its operations** are entries of their own, and each finds
+  its version by itself: where the transfer was replaced, its commission may
+  have been merged. A transfer changed on two devices without one seeing the
+  other is noted (`transfers_to_settle` in `sync_state`), and at the end of the
+  feed its operations take over what it says, as an edit of this device.
+- **A clock put right.** The HLC never goes back, so after a clock that ran
+  more than a day ahead every later edit would have a stamp that the peers
+  hold back. Once a witness shows that the clock is right now (a peer that
+  checked the time of a signed request, or the `Date` of the relay's answers,
+  both within 5 minutes), entries stamped so get new stamps in the same order
+  and the clock goes on from now (`clock_is_right`). Without a witness nothing
+  changes: a clock that is behind looks the same from inside. A peer drops the
+  held back version when a later one of the same author arrives.
 - **New device:** `join` calls `join_existing_group`, so the group's versions
   of shared rows (system wallet, …) win over the new device's defaults. A
   device joining again a peer it already synced with (after a key change)

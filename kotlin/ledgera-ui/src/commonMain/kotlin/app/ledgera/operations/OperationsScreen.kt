@@ -232,6 +232,7 @@ fun OperationsScreen(
     val bulkSelectedCount = state.selectedBulkRecordIds.size + state.selectedBulkTransferIds.size
     // Built by the view model with the records, off the UI thread; selection is read per row.
     val journalItems = state.journal
+    StayAtTop(journalListState, journalItems.firstOrNull()?.key)
     val journalBringIntoView = remember { BringIntoViewRequester() }
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Too narrow for wallets and journal side by side: stack the journal under the wallets
