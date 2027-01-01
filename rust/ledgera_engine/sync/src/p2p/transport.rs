@@ -783,6 +783,10 @@ struct PeerFeed<'a, P: Permit> {
 pub(crate) struct PeerPlace<'a>(pub &'a str);
 
 impl Place for PeerPlace<'_> {
+    fn feed(&self) -> &str {
+        self.0
+    }
+
     fn through(&self, engine: &SyncEngine) -> P2pResult<i64> {
         engine.peer_cursor(self.0)
     }
@@ -813,6 +817,10 @@ impl<P: Permit> Permit for PeerFeed<'_, P> {
 }
 
 impl<P: Permit> Place for PeerFeed<'_, P> {
+    fn feed(&self) -> &str {
+        self.peer.feed()
+    }
+
     fn through(&self, engine: &SyncEngine) -> P2pResult<i64> {
         self.peer.through(engine)
     }
@@ -1055,6 +1063,9 @@ pub(crate) fn push_counted(
                     *total.entry(table).or_default() += count;
                 }
                 cursor = accepted;
+                if let (Some(track), Some(peer)) = (track, peer_id) {
+                    track.note_reached(peer, cursor);
+                }
                 if let Some(track) = track.filter(|_| whole) {
                     track.show(loading::sent(delivered, left))?;
                 }

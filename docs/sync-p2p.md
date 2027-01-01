@@ -254,8 +254,10 @@ many operations here (50, or half of a small ledger; `keep_before_deletion`),
 the device makes `backups/ledgera-before-deletion-<unix s>.json`, by whichever
 way the page came. A page that ends among deletions counts the changes still to
 come as well, so the copy is made before the first of them. One copy serves all
-pages of ten minutes, the newest three are kept, and copies of other names are
-never removed. When the copy fails, the exchange goes on.
+pages of one deletion (the same feed, until its last page or ten minutes of
+silence). The next deletion makes another one if anything entered the journal
+since the last copy and is still in the ledger: its numbers tell, not a clock.
+The newest three are kept, and copies of other names are never removed. When the copy fails, the exchange goes on.
 
 The main wallet has one identity in every ledger, so merging would lose the
 starting balance of the joining device. When a ledger is merged into a group

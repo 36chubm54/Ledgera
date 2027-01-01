@@ -76,6 +76,7 @@ pub use backup::{
 pub use protected_backup::{
     AUTOMATIC_PREFIX, AutomaticBackup, BackupError, automatic_backup_folder, automatic_backups,
     back_up_before_deletion,
+    has_deletion_backup,
     export_automatic_backup, export_protected_backup, import_backup,
     import_backup_of, preview_backup,
     protect_automatic_backups, save_automatic_backup,

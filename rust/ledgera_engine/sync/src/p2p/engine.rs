@@ -174,6 +174,14 @@ impl Packed {
 /// made: so many, or half of a small ledger, but never for a few.
 const MANY_DELETIONS: i64 = 50;
 const FEW_DELETIONS: i64 = 5;
+/// The feed whose deletion is being taken, and when a page of it last came.
+const DELETION_FEED: &str = "deletion_feed";
+const DELETION_AT: &str = "deletion_at";
+/// A deletion broken off for this long (s) is over.
+const DELETION_SILENCE_S: i64 = 600;
+/// The last copy: where the journal ended then, and the time in its name.
+const DELETION_COPY_LSEQ: &str = "deletion_copy_lseq";
+const DELETION_COPY_AT: &str = "deletion_copy_at";
 
 /// Versions by uuid: their stamps.
 pub(crate) type Versions = HashMap<String, String>;
@@ -760,6 +768,27 @@ impl SyncEngine {
             .map_err(sql_err)?
             .and_then(|value| value.parse().ok())
             .unwrap_or(0))
+    }
+
+    fn state_text(&self, key: &str) -> P2pResult<Option<String>> {
+        self.conn
+            .one(
+                "SELECT value FROM sync_state WHERE key = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)
+    }
+
+    fn set_state(&self, key: &str, value: &str) -> P2pResult<()> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?1, ?2)",
+                [key, value],
+            )
+            .map(|_| ())
+            .map_err(sql_err)
     }
 
     /// Entries of the journal after `lseq`: what a peer there still has to take.
@@ -1771,54 +1800,104 @@ impl SyncEngine {
         )
     }
 
-    /// Apply a whole feed at once: all of it or, if anything breaks off,
-    /// nothing. Rows come after those they refer to whatever the order they
-    /// were sent in, so none has to wait for another. `written` hears how many
-    /// are in after each.
-    /// Before `changes`, with `left` more to come, delete many operations here,
-    /// as after a restore on another device: a copy of the ledger next to it.
-    /// Without room for a copy the exchange goes on all the same.
+    /// Before `changes` of `feed`, with `left` more to come, delete many
+    /// operations here, as after a restore on another device: a copy of the
+    /// ledger next to it. Without room for a copy the exchange goes on all the
+    /// same. `more`: this was not the last page.
+    ///
+    /// One deletion over many pages makes one copy, before its first page. The
+    /// next one makes another if anything was added or changed since, by this
+    /// deletion too: what the journal numbers tell, not a clock.
     pub(crate) fn keep_before_deletion<'a>(
         &self,
+        feed: &str,
         changes: impl IntoIterator<Item = &'a Change>,
         left: u64,
+        more: bool,
     ) -> P2pResult<()> {
+        let copied = self.state_int(DELETION_COPY_LSEQ)?;
         let mut deleted = 0;
+        let mut uncopied = false;
         let mut in_the_middle = false;
         for change in changes {
             // A placeholder deletes nothing.
             in_the_middle = change.deleted && !change.hlc.ends_with(SKIP);
             if in_the_middle && change.table == "records" {
-                deleted += self
+                let held: Option<i64> = self
                     .conn
                     .one(
-                        "SELECT COUNT(*) FROM records WHERE uuid = ?1",
+                        "SELECT COALESCE(e.lseq, 0) FROM records r
+                         LEFT JOIN sync_entities e ON e.uuid = r.uuid WHERE r.uuid = ?1",
                         [&change.uuid],
-                        |row| row.get::<_, i64>(0),
+                        |row| row.get(0),
                     )
+                    .optional()
                     .map_err(sql_err)?;
+                deleted += i64::from(held.is_some());
+                uncopied |= held.is_some_and(|lseq| lseq > copied);
             }
         }
         // A page that ends among deletions may hold only the first of them.
         if in_the_middle {
             deleted += i64::try_from(left).unwrap_or(i64::MAX / 4);
         }
+        let now = hlc::wall_ms() / 1000;
+        let began = (self.state_text(DELETION_FEED)?.as_deref() == Some(feed))
+            .then(|| self.state_int(DELETION_AT))
+            .transpose()?
+            .filter(|at| (0..DELETION_SILENCE_S).contains(&(now - at)));
+        let needs_copy = match began {
+            Some(_) => uncopied,
+            None if self.deletes_many(deleted)? => self.changed_since_copy(copied)?,
+            None => return Ok(()),
+        };
+        if needs_copy {
+            let through = self.last_lseq()?;
+            if let Ok(at) = ledgera_engine_storage::back_up_before_deletion(&self.db_path, now) {
+                self.set_state(DELETION_COPY_LSEQ, &through.to_string())?;
+                self.set_state(DELETION_COPY_AT, &at.to_string())?;
+            }
+        }
+        if !more {
+            self.set_state(DELETION_FEED, "")?;
+        } else if began.is_none_or(|at| now - at > DELETION_SILENCE_S / 10) {
+            self.set_state(DELETION_FEED, feed)?;
+            self.set_state(DELETION_AT, &now.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn deletes_many(&self, deleted: i64) -> P2pResult<bool> {
         if deleted < FEW_DELETIONS {
-            return Ok(());
+            return Ok(false);
         }
         let all: i64 = self
             .conn
             .one("SELECT COUNT(*) FROM records", [], |row| row.get(0))
             .map_err(sql_err)?;
-        if all > 0 && (deleted >= MANY_DELETIONS || deleted * 2 >= all) {
-            let _ = ledgera_engine_storage::back_up_before_deletion(
-                &self.db_path,
-                hlc::wall_ms() / 1000,
-            );
-        }
-        Ok(())
+        Ok(all > 0 && (deleted >= MANY_DELETIONS || deleted * 2 >= all))
     }
 
+    /// Whether the ledger has something that the last copy, made when the
+    /// journal ended at `copied`, does not.
+    fn changed_since_copy(&self, copied: i64) -> P2pResult<bool> {
+        let made_at = self.state_int(DELETION_COPY_AT)?;
+        if made_at == 0 || !ledgera_engine_storage::has_deletion_backup(&self.db_path, made_at) {
+            return Ok(true);
+        }
+        self.conn
+            .one(
+                "SELECT EXISTS (SELECT 1 FROM sync_entities WHERE lseq > ?1 AND deleted = 0)",
+                [copied],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)
+    }
+
+    /// Apply a whole feed at once: all of it or, if anything breaks off,
+    /// nothing. Rows come after those they refer to whatever the order they
+    /// were sent in, so none has to wait for another. `written` hears how many
+    /// are in after each.
     pub(crate) fn apply_load(
         &self,
         load: &Load,
@@ -3340,6 +3419,16 @@ impl SyncEngine {
     /// after what it holds (except its own versions coming back) and local
     /// edits not in the journal yet. `None` while that is unknown.
     pub fn pending_for(&self, device_id: &str) -> P2pResult<Option<i64>> {
+        self.pending_after(device_id, None)
+    }
+
+    /// The same while an exchange runs in which it came to `reached`: that is
+    /// written down only at the end.
+    pub(crate) fn pending_after(
+        &self,
+        device_id: &str,
+        reached: Option<i64>,
+    ) -> P2pResult<Option<i64>> {
         let sent: Option<i64> = self
             .conn
             .query_row(
@@ -3350,7 +3439,7 @@ impl SyncEngine {
             .optional()
             .map_err(sql_err)?
             .flatten();
-        let Some(sent) = sent else {
+        let Some(sent) = sent.max(reached) else {
             return Ok(None);
         };
         self.conn

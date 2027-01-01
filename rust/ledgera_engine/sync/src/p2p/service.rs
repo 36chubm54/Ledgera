@@ -409,6 +409,11 @@ struct Shared {
     /// The last exchange this device started with each peer, and whether it worked.
     outbound: Mutex<HashMap<String, (Instant, bool)>>,
     last_error: Mutex<Option<SyncError>>,
+    /// The device `last_error` is about: the error leaves with it.
+    blamed: Mutex<Option<String>>,
+    /// Devices that now send their changes or take those of this one in
+    /// requests of their own, and how many are still to come here.
+    visiting: Mutex<HashMap<String, (Instant, u64)>>,
     changes_received: AtomicU64,
     auto: AtomicBool,
     /// The last journal head of each peer that an exchange has caught up with.
@@ -573,7 +578,50 @@ impl Shared {
         nonces.insert(nonce.to_owned(), now).is_none()
     }
 
+    /// The same for an exchange with `peer`, which may have left meanwhile
+    /// (see `forget_left`): then there is nobody to speak of.
+    fn set_error_of(&self, peer: &str, error: Option<SyncError>) {
+        let failed = error.is_some();
+        self.set_error(error);
+        if failed {
+            *lock(&self.blamed) = Some(peer.to_owned());
+            if self
+                .read(|engine| engine.knows_peer(peer))
+                .is_ok_and(|known| !known)
+            {
+                self.drop_error_of(peer);
+            }
+        }
+    }
+
+    fn drop_error_of(&self, peer: &str) {
+        let mut blamed = lock(&self.blamed);
+        if blamed.as_deref() == Some(peer) {
+            *blamed = None;
+            *lock(&self.last_error) = None;
+        }
+    }
+
+    /// `left` more changes come from `peer`; `None`: its exchange is over.
+    fn note_visit(&self, peer: &str, left: Option<u64>) {
+        let mut visiting = lock(&self.visiting);
+        match left {
+            Some(left) => visiting.insert(peer.to_owned(), (Instant::now(), left)),
+            None => visiting.remove(peer),
+        };
+    }
+
+    /// The most changes a visiting device still has; `None`: there is none.
+    fn visited(&self) -> Option<u64> {
+        lock(&self.visiting)
+            .values()
+            .filter(|(at, _)| at.elapsed() < INBOUND_SESSION)
+            .map(|(_, left)| *left)
+            .max()
+    }
+
     fn set_error(&self, error: Option<SyncError>) {
+        *lock(&self.blamed) = None;
         // The person changed the group or stopped the load: no news to them.
         *lock(&self.last_error) = error.filter(|error| {
             !matches!(
@@ -837,8 +885,10 @@ impl Shared {
         lock(&self.outbound).remove(peer);
         lock(&self.inbound).remove(peer);
         self.drop_stage(peer);
-        // Asked in between, it answered as a device of its old group.
-        lock(&self.last_error).take_if(|error| error.code == ErrorCode::KeyChanged);
+        self.note_visit(peer, None);
+        self.loading.forget_reached(peer);
+        // Asked in between, it answered as a device of no group or its old one.
+        self.drop_error_of(peer);
         Ok(())
     }
 
@@ -880,9 +930,13 @@ impl Shared {
             // applied it: it asks for the next page, or acknowledges the last
             // one. Only the end of the feed is written down: a commit for
             // every page would make the peer wait for this device's disk.
-            if !has_more {
+            if has_more {
+                self.loading.note_reached(peer, since);
+            } else {
                 engine.mark_sent(peer, since)?;
+                self.loading.forget_reached(peer);
             }
+            self.note_visit(peer, has_more.then_some(0));
             let mut sent = TableCounts::new();
             for change in &changes {
                 if !change.hlc.ends_with("-skip") && stamp_device(&change.hlc) != peer {
@@ -940,10 +994,12 @@ impl Shared {
         let page = Page {
             changes,
             next: page.next,
-            more: false,
+            // A build that does not say how much is left may send another.
+            more: pushed_left != Some(0),
             base_currency: page.base_currency,
             left: pushed_left,
         };
+        self.note_visit(peer, pushed_left.filter(|left| *left > 0));
         let pass = Pass { shared: self, keys };
         let result = pass.step(|held| {
             let engine = SyncEngine::attach(&self.db_path)?;
@@ -1328,15 +1384,8 @@ impl Shared {
                 let leads_here = result
                     .as_ref()
                     .is_err_and(|error| error.code == ErrorCode::SelfAddress);
-                // It has left meanwhile (see `forget_left`).
-                let left = result
-                    .as_ref()
-                    .is_err_and(|error| error.code == ErrorCode::KeyChanged)
-                    && shared
-                        .read(|engine| engine.knows_peer(&device_id))
-                        .is_ok_and(|known| !known);
-                if !(leads_here || left || probe && result.is_err()) {
-                    shared.set_error(result.err());
+                if !(leads_here || probe && result.is_err()) {
+                    shared.set_error_of(&device_id, result.err());
                 }
             });
         if let Ok(handle) = spawned {
@@ -1495,6 +1544,7 @@ impl Shared {
         let result = self.exchange(device_id, address, name, exchange);
         self.active.fetch_sub(1, Ordering::SeqCst);
         lock(&self.talking).remove(device_id);
+        self.loading.forget_reached(device_id);
         if result.is_ok() {
             self.last_sync_s.store(transport::now_s(), Ordering::SeqCst);
         }
@@ -1732,6 +1782,8 @@ impl P2pService {
             inbound: Mutex::new(HashMap::new()),
             outbound: Mutex::new(HashMap::new()),
             last_error: Mutex::new(None),
+            blamed: Mutex::new(None),
+            visiting: Mutex::new(HashMap::new()),
             changes_received: AtomicU64::new(0),
             auto: AtomicBool::new(config.auto_sync),
             seen_heads: Mutex::new(HashMap::new()),
@@ -1848,6 +1900,7 @@ impl P2pService {
             .shared
             .read(SyncEngine::pending_summary)
             .unwrap_or((0, 0));
+        let visited = self.shared.visited();
         P2pStatus {
             running: lock(&self.server).is_some(),
             device_id: self.shared.device_id.clone(),
@@ -1870,8 +1923,8 @@ impl P2pService {
             ledger: self.shared.group.ledger(),
             base_currency: self.shared.base_currency(),
             auto_sync: self.shared.auto.load(Ordering::SeqCst),
-            syncing: self.shared.active.load(Ordering::SeqCst) > 0,
-            syncing_left: self.shared.loading.left(),
+            syncing: self.shared.active.load(Ordering::SeqCst) > 0 || visited.is_some(),
+            syncing_left: self.shared.loading.left().max(visited.unwrap_or(0)),
             last_sync_s: self.shared.last_sync_s.load(Ordering::SeqCst),
             pending_changes: u64::try_from(pending).unwrap_or(0),
             pending_clock_ahead: u64::try_from(clock_ahead).unwrap_or(0),
@@ -2218,7 +2271,8 @@ impl P2pService {
         let result = self
             .shared
             .sync_with(device_id, address, None, Exchange::Manual);
-        self.shared.set_error(result.as_ref().err().cloned());
+        self.shared
+            .set_error_of(device_id, result.as_ref().err().cloned());
         result.map(|done| done.received_total())
     }
 
@@ -2235,8 +2289,13 @@ impl P2pService {
                 results.push(result);
             }
         }
-        let error = results.iter().find_map(|result| result.error.clone());
-        self.shared.set_error(error);
+        let failed = results.iter().find(|result| result.error.is_some());
+        match failed {
+            Some(result) => self
+                .shared
+                .set_error_of(&result.device_id, result.error.clone()),
+            None => self.shared.set_error(None),
+        }
         Ok(results)
     }
 
@@ -2261,7 +2320,7 @@ impl P2pService {
                 error: None,
                 waits_for_peer: true,
             });
-        self.shared.set_error(result.error.clone());
+        self.shared.set_error_of(device_id, result.error.clone());
         Ok(result)
     }
 
@@ -2340,7 +2399,10 @@ impl P2pService {
             engine
                 .peers()?
                 .into_iter()
-                .map(|peer| Ok((engine.pending_for(&peer.device_id)?, peer)))
+                .map(|peer| {
+                    let reached = self.shared.loading.reached(&peer.device_id);
+                    Ok((engine.pending_after(&peer.device_id, reached)?, peer))
+                })
                 .collect::<P2pResult<Vec<_>>>()
         })?;
         rows.into_iter()

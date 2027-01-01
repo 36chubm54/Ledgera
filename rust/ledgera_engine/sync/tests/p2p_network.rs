@@ -2040,3 +2040,121 @@ fn a_ledger_emptied_by_another_device_is_kept_in_a_copy() {
         assert_eq!(categories(&path_b), categories(&path_a));
     }
 }
+
+/// `many` at once: one by one they take longer than the exchange.
+fn add_records(path: &str, many: i64, category: &str) {
+    Connection::open(path)
+        .unwrap()
+        .execute(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+             INSERT INTO records (type, date, wallet_id, amount_original, currency,
+                 rate_at_operation, amount_base, category)
+             SELECT 'income', '2026-12-01', 1, 10, 'KZT', 1, 10, ?2 || ' ' || i FROM n",
+            (many, category),
+        )
+        .unwrap();
+}
+
+/// The second deletion came within minutes of the first and had no copy.
+#[test]
+fn entries_added_between_two_deletions_are_kept_in_a_copy_too() {
+    for (name, pushed) in [("again-pulled", false), ("again-pushed", true)] {
+        let (path_a, path_b) = (ledger(&format!("{name}-a")), ledger(&format!("{name}-b")));
+        let (a, b) = (service(&path_a, "A"), service(&path_b, "B"));
+        let code = a.open_pairing().unwrap().code;
+        b.join(&address(&a), &code).unwrap();
+        let exchange = || {
+            if pushed {
+                a.sync_with(b.device_id(), &address(&b)).unwrap();
+            } else {
+                b.sync_with(a.device_id(), &address(&a)).unwrap();
+            }
+        };
+        let empty_out = || {
+            Connection::open(&path_a)
+                .unwrap()
+                .execute("DELETE FROM records", [])
+                .unwrap();
+            exchange();
+            assert_eq!(record_count(&path_b), 0);
+        };
+        add_records(&path_a, 700, "early");
+        exchange();
+        empty_out();
+        assert_eq!(copies(&path_b).len(), 1);
+
+        // The last of them is on the last page, with too few to call for a copy.
+        add_records(&path_b, 1_005, "late");
+        b.sync_with(a.device_id(), &address(&a)).unwrap();
+        empty_out();
+        let kept = copies(&path_b);
+        assert_eq!(kept.len(), 2, "{name}: one more for all pages");
+        ledgera_engine_storage::import_full_backup_json(&path_b, &kept[0].path).unwrap();
+        assert_eq!(record_count(&path_b), 1_005);
+    }
+}
+
+/// The host asked a device that had just cancelled its load, and went on
+/// saying that it is in the group no longer.
+#[test]
+fn an_error_about_a_device_leaves_with_it() {
+    use ledgera_engine_sync::p2p::crypto::{GroupKeys, b64d, b64e, random_bytes};
+    use ledgera_engine_sync::p2p::transport::now_s;
+
+    let (path_a, path_b) = (ledger("blame-a"), ledger("blame-b"));
+    let (a, b) = (service(&path_a, "Laptop"), service(&path_b, "Phone"));
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    b.leave_group().unwrap();
+    a.sync_with(b.device_id(), &address(&b)).unwrap_err();
+    assert_eq!(a.status().last_error.unwrap().code, ErrorCode::PeerLeft);
+
+    let keys = GroupKeys::from_group_key(&b64d(&pairing.group_key).unwrap()).unwrap();
+    let (ts, nonce) = (now_s(), b64e(&random_bytes::<16>()));
+    let sign = keys.sign_request(b.device_id(), "POST", "/v1/left", ts, &nonce, b"{}");
+    let headers = [
+        ("X-Ledgera-Device", b.device_id().to_owned()),
+        ("X-Ledgera-Ts", ts.to_string()),
+        ("X-Ledgera-Nonce", nonce),
+        ("X-Ledgera-Sig", sign),
+    ];
+    assert_eq!(send_tls(&address(&a), "POST", "/v1/left", &headers, b"{}").status, 200);
+    assert!(a.peers().unwrap().is_empty());
+    assert_eq!(a.status().last_error, None);
+    // An exchange that began before it ends after it.
+    a.sync_with(b.device_id(), &address(&b)).unwrap_err();
+    assert_eq!(a.status().last_error, None);
+}
+
+/// Whoever began it, both devices say that they exchange and what is left.
+#[test]
+fn a_long_exchange_is_followed_on_both_devices() {
+    let (path_a, path_b) = (ledger("both-a"), ledger("both-b"));
+    let (a, b) = (service(&path_a, "A"), service(&path_b, "B"));
+    b.join(&address(&a), &a.open_pairing().unwrap().code).unwrap();
+    for pushed in [true, false] {
+        add_records(&path_a, 1_200, &pushed.to_string());
+        let (mut pending, mut left, mut both) = (Vec::new(), Vec::new(), false);
+        std::thread::scope(|scope| {
+            let work = scope.spawn(|| {
+                if pushed {
+                    a.sync_with(b.device_id(), &address(&b)).unwrap()
+                } else {
+                    b.sync_with(a.device_id(), &address(&a)).unwrap()
+                }
+            });
+            while !work.is_finished() {
+                pending.push(a.peers().unwrap()[0].pending.unwrap());
+                let here = b.status();
+                left.push(here.syncing_left);
+                both |= here.syncing && a.status().syncing && here.syncing_left > 0;
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        });
+        assert!(both, "pushed: {pushed}");
+        assert!(pending.iter().any(|count| (1..1_200).contains(count)), "{pushed} {pending:?}");
+        assert!(left.iter().any(|count| (1..1_200).contains(count)), "{pushed} {left:?}");
+        assert_eq!(a.peers().unwrap()[0].pending, Some(0));
+        assert!(!a.status().syncing && !b.status().syncing);
+    }
+}

@@ -217,6 +217,9 @@ This project adheres to Semantic Versioning.
 ### Fixed
 
 - Ledgera could crash as it starts, most often on the first start: two threads called the engine for the first time at the same moment, and one passed it a wrong address. The first call now happens alone.
+- Sync: a second mass deletion by another device within ten minutes of the first makes a copy of the ledger too when anything was added or changed in between. Those entries were in no copy.
+- Sync: after the other device cancels its first load, this one no longer says that it is not in the group any more.
+- Sync: a device that takes changes sent by the other one shows "Syncing…" and how many are left, and "Waiting to be sent" goes down during a long exchange.
 - Sync: a device whose Ledgera is too old for the ledger of a group (goals with chosen wallets or assets) is refused before the load, with a request to update. It used to stop half way and say that the connection broke. Builds before this one do not say what they read, so all of them are asked to update when they join such a group.
 - Sync: a long exchange shows how many changes are left, and its device no longer reads "Offline" meanwhile.
 - Sync: after the other device cancels its first load, this one no longer keeps saying "Connected to" it.

@@ -53,6 +53,9 @@ pub(crate) trait Permit {
 
 /// How far this device has taken a feed. All of it runs in a [`Permit::step`].
 pub(crate) trait Place {
+    /// Whose feed it is: a device, or the cloud.
+    fn feed(&self) -> &str;
+
     fn through(&self, engine: &SyncEngine) -> P2pResult<i64>;
 
     /// Whether nothing of this ledger's own waits to go back the same way.
@@ -145,7 +148,12 @@ pub(crate) fn accept(
     let received = if page.changes.is_empty() {
         TableCounts::new()
     } else {
-        engine.keep_before_deletion(&page.changes, page.left.unwrap_or(0))?;
+        engine.keep_before_deletion(
+            place.feed(),
+            &page.changes,
+            page.left.unwrap_or(0),
+            page.more,
+        )?;
         engine.apply(&page.changes)?.received_by_table
     };
     let through = page.next.max(place.through(engine)?);
@@ -168,7 +176,7 @@ pub(crate) fn accept_load(
     engine.ingest()?;
     let quiet = place.quiet(engine)?;
     let total = load.len() as u64;
-    engine.keep_before_deletion(load.heads(), 0)?;
+    engine.keep_before_deletion(place.feed(), load.heads(), 0, false)?;
     let received = engine
         .apply_load(load, &|done| shown(loading::written(done as u64, total)))?
         .received_by_table;
@@ -310,6 +318,10 @@ mod tests {
     }
 
     impl Place for Memory {
+        fn feed(&self) -> &str {
+            "memory"
+        }
+
         fn through(&self, _engine: &SyncEngine) -> P2pResult<i64> {
             Ok(self.through.get())
         }

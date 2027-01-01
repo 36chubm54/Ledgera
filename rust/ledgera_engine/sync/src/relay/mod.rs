@@ -546,6 +546,10 @@ impl Permit for RelayFeed<'_> {
 }
 
 impl Place for RelayFeed<'_> {
+    fn feed(&self) -> &str {
+        "cloud"
+    }
+
     fn through(&self, engine: &SyncEngine) -> P2pResult<i64> {
         position::read_through(engine)
     }

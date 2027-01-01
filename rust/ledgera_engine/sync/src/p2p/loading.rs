@@ -6,6 +6,7 @@
 
 use crate::p2p::P2pResult;
 use crate::{ErrorCode, SyncError};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -33,6 +34,8 @@ pub(crate) struct Loading {
     stopped: AtomicU64,
     /// Changes the other device still has for this one, in any exchange.
     left: AtomicU64,
+    /// How far into this journal a device is that takes it now.
+    reached: Mutex<HashMap<String, (Instant, i64)>>,
     /// Held by the one exchange with the relay that takes a whole ledger, and
     /// by the one that sends it: a second one would do the same again.
     pub taking: Mutex<()>,
@@ -100,6 +103,28 @@ impl Loading {
         });
     }
 
+    pub fn note_reached(&self, peer: &str, lseq: i64) {
+        self.lock_reached()
+            .insert(peer.to_owned(), (Instant::now(), lseq));
+    }
+
+    pub fn reached(&self, peer: &str) -> Option<i64> {
+        self.lock_reached()
+            .get(peer)
+            .filter(|(at, _)| at.elapsed() < SILENCE)
+            .map(|(_, lseq)| *lseq)
+    }
+
+    pub fn forget_reached(&self, peer: &str) {
+        self.lock_reached().remove(peer);
+    }
+
+    fn lock_reached(&self) -> MutexGuard<'_, HashMap<String, (Instant, i64)>> {
+        self.reached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// 0: unknown, or none.
     pub fn left(&self) -> u64 {
         self.left.load(Ordering::SeqCst)
@@ -122,6 +147,10 @@ impl Loading {
 }
 
 impl Track<'_> {
+    pub fn note_reached(&self, peer: &str, lseq: i64) {
+        self.loading.note_reached(peer, lseq);
+    }
+
     pub fn note_left(&self, left: u64) {
         self.loading.left.store(left, Ordering::SeqCst);
     }
