@@ -142,6 +142,7 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Kotlin UI: what opens under something opens and closes softly everywhere, as debts and payments already did: the filters of the journal and the conditions under them, groups and subitems of the distribution, the details of an asset and the buttons of a goal, the last exchange of a paired device, the password of a copy, your own sync server, bringing other profiles, and the advanced fields of a rate provider. The movement sets off more gently, so a tall panel no longer covers most of the way in one frame. On a phone the date of a goal stays in its place when its buttons open.
 - Android: on a tablet a form keeps to the room over the keyboard, so its last fields and buttons can be reached while typing.
 - Every theme: the rows of a list stand out from their card, on the pure black background too, and every text is readable on a selected row. The green of income and the orange of warnings are a little darker in the light themes, in the PDF report as well.
 - Sync: the first load into an empty ledger is faster. Pages of changes are compressed before they are encrypted (14 MB became 1.2 MB on a made-up ledger of 14,000 operations), and the entries just taken are no longer sent back when a third device made them. Both devices need this build for the compression; older ones still sync.

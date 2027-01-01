@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import kotlinx.coroutines.delay
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
@@ -132,7 +133,11 @@ internal fun Modifier.shownAboveCreateButton(): Modifier {
     val room = with(LocalDensity.current) { (LocalCreateButtonRoom.current + LedgeraSpacing.page).toPx() }
     LaunchedEffect(Unit) {
         withFrameNanos { }
-        requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + room))
+        suspend fun show() = requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + room))
+        show()
+        // While it opens, the page may still be too short to be scrolled as far as needed.
+        delay(LedgeraMotion.PLACE_MILLIS.toLong())
+        show()
     }
     return bringIntoViewRequester(requester).onSizeChanged { size = it }
 }

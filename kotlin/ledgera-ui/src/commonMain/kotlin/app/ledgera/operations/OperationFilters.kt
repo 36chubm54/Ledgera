@@ -1,5 +1,7 @@
 package app.ledgera.operations
 
+import app.ledgera.ui.ExpandingWith
+import app.ledgera.ui.Expanding
 import app.ledgera.ui.LedgerTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,11 +76,8 @@ internal fun OperationFilters(
     onFilterChanged: (OperationFilter) -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (collapsible) {
-            JournalHeading(open) { open = !open }
-        }
-        if (!collapsible || open) {
+    val conditions: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = filter.recordType == null,
@@ -150,12 +149,30 @@ internal fun OperationFilters(
                 },
             )
         }
-        if (filter != OperationFilter()) {
-            FilterStrip(filter, inEffect, wallets, totals, templateName, onFilterChanged)
-            if (filter.templateDecisionId != null) Caption("Earlier payments of this template may be missing here")
+    }
+    // The gaps are inside of what opens, so they open with it.
+    Column {
+        if (collapsible) {
+            JournalHeading(open) { open = !open }
+            Expanding(open) { Box(Modifier.padding(top = 8.dp)) { conditions() } }
+        } else {
+            conditions()
+        }
+        ExpandingWith(FilterResult(filter, inEffect, totals, templateName).takeIf { filter != OperationFilter() }) { result ->
+            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterStrip(result.filter, result.inEffect, wallets, result.totals, result.templateName, onFilterChanged)
+                if (result.filter.templateDecisionId != null) Caption("Earlier payments of this template may be missing here")
+            }
         }
     }
 }
+
+private data class FilterResult(
+    val filter: OperationFilter,
+    val inEffect: OperationFilter,
+    val totals: OperationTotals?,
+    val templateName: String?,
+)
 
 /** On a phone on its side the "+" button stands over the end of this line, so the filters move to the heading. */
 @Composable

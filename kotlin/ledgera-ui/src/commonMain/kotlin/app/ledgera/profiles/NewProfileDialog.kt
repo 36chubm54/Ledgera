@@ -1,5 +1,8 @@
 package app.ledgera.profiles
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import app.ledgera.ui.Expanding
 import app.ledgera.ui.LedgerTextField
 import app.ledgera.localization.inputText
 import app.ledgera.ui.AmountKeyboard
@@ -248,7 +251,7 @@ private fun CarriedFields(form: CarriedForm, state: ProfilesUiState, canArchive:
 private fun OfferRow(offer: WalletOffer, form: CarriedForm, showErrors: Boolean) {
     val chosen = form.chosen[offer.id] == true
     val phone = LocalPhoneLayout.current
-    Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+    Column {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
@@ -263,15 +266,17 @@ private fun OfferRow(offer: WalletOffer, form: CarriedForm, showErrors: Boolean)
             if (!phone) BalanceField(offer, form, showErrors, Modifier.width(190.dp))
         }
         // Next to it the name would be cut off.
-        if (phone && chosen) BalanceField(offer, form, showErrors, Modifier.fillMaxWidth())
-        if (chosen) {
-            when {
-                offer.balance == null -> Hint("A rate is missing, so the balance is not known. Enter it", warning = true)
-                offer.balance.isNegative -> Hint(
-                    "The balance is below zero (${offer.balance.regionAmount()} ${offer.currency}). Enter this debt by hand in the new profile",
-                    warning = true,
-                )
-                offer.approximate -> Hint("≈ Has entries in other currencies, counted at the current rates")
+        Expanding(phone && chosen) { BalanceField(offer, form, showErrors, Modifier.fillMaxWidth().padding(top = LedgeraSpacing.xs)) }
+        Expanding(chosen && (offer.balance == null || offer.balance.isNegative || offer.approximate)) {
+            Box(Modifier.padding(top = LedgeraSpacing.xs)) {
+                when {
+                    offer.balance == null -> Hint("A rate is missing, so the balance is not known. Enter it", warning = true)
+                    offer.balance.isNegative -> Hint(
+                        "The balance is below zero (${offer.balance.regionAmount()} ${offer.currency}). Enter this debt by hand in the new profile",
+                        warning = true,
+                    )
+                    else -> Hint("≈ Has entries in other currencies, counted at the current rates")
+                }
             }
         }
     }
