@@ -216,6 +216,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Debts: deleting a payment of an overpaid debt says that its operation stays in the journal and in the wallet balance unless it is deleted too.
+- "No currency rate for USD on …" shows the date in the format of the region.
 - Ledgera could crash as it starts, most often on the first start: two threads called the engine for the first time at the same moment, and one passed it a wrong address. The first call now happens alone.
 - Sync: a second mass deletion by another device within ten minutes of the first makes a copy of the ledger too when anything was added or changed in between. Those entries were in no copy.
 - Sync: after the other device cancels its first load, this one no longer says that it is not in the group any more.

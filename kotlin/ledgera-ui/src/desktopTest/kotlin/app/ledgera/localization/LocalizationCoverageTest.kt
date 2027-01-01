@@ -82,7 +82,7 @@ class LocalizationCoverageTest {
         assertEquals("Сумма платежа больше остатка долга", ru.errorText("Payment amount exceeds remaining debt"))
         assertEquals("Кошелёк с названием «Kaspi» уже есть", ru.errorText("Wallet name already exists: Kaspi"))
         assertEquals(
-            "Нет курса USD на 2026-12-28: добавьте его в настройках",
+            "Нет курса USD на 28.12.2026: добавьте его в настройках",
             ru.errorText("No currency rate for USD on 2026-12-28"),
         )
         assertEquals("Строка 5: кошелька №2 нет", ru.errorText("row 5: wallet not found (2)"))

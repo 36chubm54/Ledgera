@@ -87,11 +87,28 @@ class DeleteWarningTest {
         )
         val texts = shown {
             DeletePaymentConfirmDialog(
-                payment, listOf(WalletOverdraft("Наличные", Money(-300_000, "KZT"))), deleteLinkedRecord = true,
+                payment, listOf(WalletOverdraft("Наличные", Money(-300_000, "KZT"))), deleteLinkedRecord = true, overpaid = true,
                 engineError = null, submitting = false, onDeleteLinkedRecordChange = {}, onConfirm = {}, onCancel = {},
             )
         }
         assertEquals(1, texts.count { "Кошелёк «Наличные» уйдёт в минус: " in it }, "$texts")
+    }
+
+    @Test
+    fun anOverpaidDebtAsksAboutTheOperationOfTheExtraPayment() {
+        val payment = DebtPaymentItem(
+            id = 5, debtId = 1, recordId = 77, operationType = "debt_repay", principalPaid = Money(200_000, "KZT"),
+            isWriteOff = false, paymentDate = "2026-01-07",
+        )
+        fun asks(overpaid: Boolean, ticked: Boolean) = shown {
+            DeletePaymentConfirmDialog(
+                payment, emptyList(), deleteLinkedRecord = ticked, overpaid = overpaid,
+                engineError = null, submitting = false, onDeleteLinkedRecordChange = {}, onConfirm = {}, onCancel = {},
+            )
+        }.any { "записан дважды" in it }
+        assertEquals(true, asks(overpaid = true, ticked = false))
+        assertEquals(false, asks(overpaid = true, ticked = true))
+        assertEquals(false, asks(overpaid = false, ticked = false))
     }
 
     private fun shownFor(overdrafts: List<WalletOverdraft>): List<String> = shown {
