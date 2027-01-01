@@ -19,6 +19,8 @@ kotlin {
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
         androidResources { enable = true }
+        // Run on the computer, without a phone: :shared:testAndroidHostTest
+        withHostTest { isIncludeAndroidResources = true }
     }
     sourceSets {
         commonMain {
@@ -38,6 +40,13 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.android)
                 implementation(libs.androidx.activity.compose)
                 implementation("${libs.jna.asProvider().get()}@aar")
+            }
+        }
+        getByName("androidHostTest") {
+            kotlin.srcDir(uiSources.resolve("androidHostTest/kotlin"))
+            dependencies {
+                implementation(kotlin("test-junit"))
+                implementation(libs.robolectric)
             }
         }
     }

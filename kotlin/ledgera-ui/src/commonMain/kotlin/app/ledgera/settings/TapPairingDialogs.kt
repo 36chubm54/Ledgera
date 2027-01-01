@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -32,6 +31,7 @@ import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.theme.Ledgera
 import app.ledgera.ui.OutlinedButton
+import app.ledgera.ui.dialogWidth
 
 /** What follows a tap on a device found nearby. */
 @Composable
@@ -228,7 +228,7 @@ private fun AskDialog(title: String, buttons: @Composable () -> Unit, content: @
         title = { LText(title) },
         text = {
             Column(
-                Modifier.width(420.dp).verticalScroll(rememberScrollState()),
+                Modifier.dialogWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) { content() }
         },

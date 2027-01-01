@@ -286,7 +286,7 @@ Edit operation	Операцияны өңдеу
 Edit selected asset	Таңдалған активті өңдеу
 Edit selected distribution node	Таңдалған үлестіру элементін өңдеу
 Edit selected operation	Таңдалған операцияны өңдеу
-Edit transfer #{id}	Аударымды өзгерту №{id}
+Edit transfer	Аударымды өзгерту
 Edit wallet	Әмиянды өңдеу
 Effective date	Қолданыс күні
 Effective date path	Қолданыс күнінің жолы
@@ -641,7 +641,6 @@ Transfer not found	Аударым табылмады
 Transfer not found: {hidden}	Аударым табылмады
 Transfer updated	Аударым жаңартылды
 Transfer wallets must be different	Аударым әмияндары әртүрлі болуы керек
-Transfer · transfer #{id}	Аударым · аударым №{id}
 Transfer-linked	Аударымға байланысты
 Transfer-linked rows are read-only in this beta.1 slice	Бұл beta.1 нұсқасында аударым жолдары тек оқуға арналған
 Transfers	Аударымдар

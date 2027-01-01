@@ -40,7 +40,7 @@ lib.rs	Date day must be between 01 and {max_day:02}
 lib.rs	Date month must be between 01 and 12
 lib.rs	Date {name} is invalid
 lib.rs	Date {name} must contain digits only
-lib.rs	Distribution month must use YYYY-MM
+convert.rs	Distribution month must use YYYY-MM
 lib.rs	Only income and expense records are supported in alpha.4 Operations
 lib.rs	Only income and expense records are supported in beta.1 Operations
 lib.rs	Wallet balance series length must be 1..=366 days
@@ -88,14 +88,14 @@ planning.rs	Date day must be between 01 and {max_day:02}
 planning.rs	Date month must be between 01 and 12
 planning.rs	Date {name} is invalid
 planning.rs	Date {name} must contain digits only
-planning.rs	Debt payment #{payment_id} linked record delete failed: {record_id}
-planning.rs	Debt payment #{payment_id} linked record not found: {record_id}
-planning.rs	Debt payment #{payment_id} linked record {record_id} does not belong to debt {}
-planning.rs	Debt payment #{} references missing debt {}
-planning.rs	Debt payment #{} references missing record {}
+debts.rs	Debt payment #{payment_id} linked record delete failed: {record_id}
+debts.rs	Debt payment #{payment_id} linked record not found: {record_id}
+debts.rs	Debt payment #{payment_id} linked record {record_id} does not belong to debt {}
+debts.rs	Debt payment #{} references missing debt {}
+debts.rs	Debt payment #{} references missing record {}
 planning.rs	Invalid budget date: {value}
-planning.rs	Invalid distribution month: {month}
-planning.rs	Payment debt id does not match target debt
+distribution.rs	Invalid distribution month: {month}
+debts.rs	Payment debt id does not match target debt
 planning.rs	invalid rate_at_operation
 planning.rs	scope_type must be 'category' or 'tag'
 records.rs	Failed to insert record
@@ -233,16 +233,16 @@ currency_refresh.rs	{provider}: {error}
 currency_refresh.rs	{} request failed: {last_error}
 
 # Building a report or a table: shown as "The report file could not be created", or a damaged ledger.
-reporting.rs	Export path must include a file name
+tables.rs	Export path must include a file name
 reporting.rs	expected exactly one source leg
 reporting.rs	expected exactly one target leg
 reporting.rs	multiple commission records found
-reporting.rs	no Unicode report font found; set LEDGER_REPORT_FONT
+pdf.rs	no Unicode report font found; set LEDGER_REPORT_FONT
 reporting.rs	source amount is unavailable
 reporting.rs	source leg is missing
 reporting.rs	target amount is unavailable
 reporting.rs	target leg is missing
-reporting.rs	unable to parse report font
+pdf.rs	unable to parse report font
 typst_renderer.rs	Typst PDF export failed: {errors:?}
 typst_renderer.rs	Typst compilation failed: {errors:?}
 typst_renderer.rs	failed to serialize Typst report data: {error}

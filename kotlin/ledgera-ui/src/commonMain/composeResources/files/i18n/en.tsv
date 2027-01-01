@@ -286,7 +286,7 @@ Edit operation	Edit operation
 Edit selected asset	Edit selected asset
 Edit selected distribution node	Edit selected distribution node
 Edit selected operation	Edit selected operation
-Edit transfer #{id}	Edit transfer #{id}
+Edit transfer	Edit transfer
 Edit wallet	Edit wallet
 Effective date	Effective date
 Effective date path	Effective date path
@@ -641,7 +641,6 @@ Transfer not found	Transfer not found
 Transfer not found: {hidden}	Transfer not found
 Transfer updated	Transfer updated
 Transfer wallets must be different	Transfer wallets must be different
-Transfer · transfer #{id}	Transfer · transfer #{id}
 Transfer-linked	Transfer-linked
 Transfer-linked rows are read-only in this beta.1 slice	Transfer-linked rows are read-only in this beta.1 slice
 Transfers	Transfers

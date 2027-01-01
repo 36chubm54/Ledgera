@@ -71,8 +71,9 @@ class EngineRefusalsTest {
         catalogs.contains(PLACEHOLDER.replace(phrase.substringBefore("\\n")) { FIXED_VALUES[it.value] ?: "Xy1" })
 
     private fun engineSources(): List<File> =
-        File(root, "rust/ledgera_engine/storage/src").walkTopDown().filter { it.extension == "rs" }.toList() +
-            File(root, "rust/ledgera_engine/kotlin_ffi/src/lib.rs")
+        File(root, "rust/ledgera_engine/storage/src").walkTopDown()
+            .filter { it.extension == "rs" && !it.name.endsWith("tests.rs") }.toList() +
+            listOf("lib.rs", "dto.rs", "convert.rs").map { File(root, "rust/ledgera_engine/kotlin_ffi/src/$it") }
 
     /** Phrases (more than one word) given to `Err`, `ok_or`, `map_err` and the like, and named constants. */
     private fun refusalsIn(source: String): List<String> {

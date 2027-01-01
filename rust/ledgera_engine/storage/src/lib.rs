@@ -47,6 +47,7 @@ pub use currency::*;
 pub use tags::*;
 use renumber::*;
 pub use ledger_before::{LedgerBefore, forget_ledger_before};
+pub use write_unit::{HeldWrites, hold_ledger_writes};
 pub use data_version::{LedgerCompatibility, copy_ledger, ledger_compatibility};
 pub use dates::*;
 pub use carry_over::{

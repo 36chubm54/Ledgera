@@ -1304,7 +1304,7 @@ private fun EditTransferDialog(
     FormDialog(
         onDismissRequest = onCancel,
         properties = openFormProperties(touched),
-        title = { LText("Edit transfer #${draft.id}") },
+        title = { LText("Edit transfer") },
         text = {
             Column(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {

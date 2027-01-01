@@ -25,7 +25,7 @@ class OperationJournalTest {
 
         assertEquals(1, items.size)
         assertEquals("transfer:7", items.single().key)
-        assertEquals("Transfer · transfer #7", items.single().title)
+        assertEquals("Transfer", items.single().title)
         assertEquals("2026-01-01", items.single().metaDate)
         assertEquals("transfer", items.single().metaType)
         assertEquals("Main wallet → USD wallet", items.single().metaWallet)

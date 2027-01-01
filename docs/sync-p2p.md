@@ -24,7 +24,7 @@ revision, and the screens reload by it (ADR 0010); `changes_received`
 | Schema (migration 003) | `storage/src/sync_metadata.rs` | `uuid`, HLC `updated_at`, triggers → `sync_outbox` |
 | Clock | `sync/src/p2p/hlc.rs` | hybrid logical clock, merging remote stamps |
 | Tables | `sync/src/p2p/schema.rs` | what syncs, foreign keys, natural keys |
-| Engine | `sync/src/p2p/engine.rs` | `sync_entities` journal, serving and applying changes (LWW) |
+| Engine | `sync/src/p2p/engine.rs`, `engine/` | `sync_entities` journal, serving and applying changes (LWW) |
 | Crypto | `sync/src/p2p/crypto.rs` | group key, XChaCha20-Poly1305, request signing, pairing |
 | Transport | `sync/src/p2p/http.rs`, `transport.rs` | minimal HTTP/1.1 over TCP or TLS, wire format, client |
 | TLS | `sync/src/p2p/tls.rs` | self-signed certificate, fingerprint pinning (rustls, TLS 1.3) |
@@ -357,7 +357,10 @@ not page by page:
   fails half way.
   The waiting call fails with `load_cancelled`. When the person has made an
   entry meanwhile, putting the copy back would lose it: the device stays in the
-  group then, with the load `unfinished`. The same copy is put back when
+  group then, with the load `unfinished`. While the group is entered and
+  while the copy is put back, what the person saves waits
+  (`hold_ledger_writes`), so that no entry falls between the look at the ledger
+  and its return. The same copy is put back when
   entering the group fails half-way.
   The device then sends a signed `POST /v1/left` with the key of the group it
   has just been in, and the host takes it off its list. It is not sent when the

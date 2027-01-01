@@ -16,9 +16,49 @@ use crate::{
 use crate::id_moves::IdMove;
 use crate::ledger_revision::advance_with_moves;
 use rusqlite::{Connection, Transaction};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::marker::PhantomData;
 use std::ops::Deref;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+/// Shared by the write units that run, alone for [`hold_ledger_writes`].
+static WRITES: RwLock<()> = RwLock::new(());
+
+thread_local! {
+    /// Whether this thread is the one that holds the others back.
+    static HOLDS_WRITES: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While it lives, the write units of other threads wait; those of its own
+/// thread go on.
+pub struct HeldWrites {
+    _alone: RwLockWriteGuard<'static, ()>,
+    /// Belongs to its thread.
+    _here: PhantomData<*const ()>,
+}
+
+/// For a step that looks at a ledger and then puts another in its place: what a
+/// person saves between the two would be lost. Not to be taken twice at once.
+#[must_use]
+pub fn hold_ledger_writes() -> HeldWrites {
+    let alone = WRITES.write().unwrap_or_else(PoisonError::into_inner);
+    HOLDS_WRITES.set(true);
+    HeldWrites {
+        _alone: alone,
+        _here: PhantomData,
+    }
+}
+
+impl Drop for HeldWrites {
+    fn drop(&mut self) {
+        HOLDS_WRITES.set(false);
+    }
+}
+
+fn wait_for_turn() -> Option<RwLockReadGuard<'static, ()>> {
+    (!HOLDS_WRITES.get()).then(|| WRITES.read().unwrap_or_else(PoisonError::into_inner))
+}
 
 /// A table whose local integer ids are kept dense and ordered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -160,6 +200,7 @@ pub(crate) fn write_with<T>(
     if crate::is_view_only(db_path) {
         return Err(crate::VIEW_ONLY.to_owned());
     }
+    let _turn = wait_for_turn();
     let mut conn = open_sqlite_connection(db_path)?;
     for step in &setup.prepare {
         step(&conn)?;
@@ -210,15 +251,8 @@ mod tests {
             ("sync_metadata.rs", "ensure_sync_metadata"),
             ("transfers.rs", "currency_transfer_quote"),
         ];
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut offenders = Vec::new();
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            let file = path.file_name().unwrap().to_string_lossy().into_owned();
-            if path.extension().is_none_or(|ext| ext != "rs") || file == "write_unit.rs" {
-                continue;
-            }
-            let source = std::fs::read_to_string(&path).unwrap();
+        for (file, source) in sources_of_the_crate() {
             let mut function = String::new();
             for (index, line) in source.lines().enumerate() {
                 if line.starts_with("#[cfg(test)]") || line.starts_with("mod tests") {
@@ -289,17 +323,35 @@ mod tests {
         assert!(offenders.is_empty(), "write outside the write unit: {offenders:?}");
     }
 
+    /// (file, text) of everything but files of tests and this module.
+    fn sources_of_the_crate() -> Vec<(String, String)> {
+        let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        let mut sources = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                let file = path.file_name().unwrap().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if file.ends_with(".rs")
+                    && !file.ends_with("tests.rs")
+                    && file != "write_unit.rs"
+                {
+                    sources.push((file, std::fs::read_to_string(&path).unwrap()));
+                }
+            }
+        }
+        assert!(
+            sources.iter().any(|(file, _)| file == "debts.rs"),
+            "modules of a folder are read too"
+        );
+        sources
+    }
+
     /// (file, name, body without line breaks) of every function outside tests and this module.
     fn functions_of_the_crate() -> Vec<(String, String, String)> {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut functions = Vec::new();
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            let file = path.file_name().unwrap().to_string_lossy().into_owned();
-            if path.extension().is_none_or(|ext| ext != "rs") || file == "write_unit.rs" {
-                continue;
-            }
-            let source = std::fs::read_to_string(&path).unwrap();
+        for (file, source) in sources_of_the_crate() {
             let code = source.split("\nmod tests {").next().unwrap();
             let mut current: Option<(String, String, String)> = None;
             for line in code.lines() {
@@ -375,6 +427,34 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM goals", [], |row| row.get(0))
             .unwrap();
         assert_eq!(count, 0);
+        let _ = std::fs::remove_file(&db);
+    }
+
+    #[test]
+    fn a_write_waits_while_the_ledger_is_put_back() {
+        let db = temp_db();
+        let add = |name: &str| {
+            write(&db, |tx| {
+                tx.execute("INSERT INTO tags (name, color) VALUES (?1, '#112233')", [name])
+                    .map(|_| ())
+                    .map_err(sqlite_err)
+            })
+            .map(|_| ())
+        };
+        let before = crate::LedgerBefore::keep(&db).unwrap();
+        add("gone").unwrap();
+        std::thread::scope(|scope| {
+            let held = hold_ledger_writes();
+            // Its own are not held back.
+            add("gone too").unwrap();
+            let typed = scope.spawn(|| add("typed"));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assert!(!typed.is_finished());
+            before.put_back().unwrap();
+            drop(held);
+            typed.join().unwrap().unwrap();
+        });
+        assert_eq!(crate::tag_names(&db).unwrap(), ["typed"]);
         let _ = std::fs::remove_file(&db);
     }
 
