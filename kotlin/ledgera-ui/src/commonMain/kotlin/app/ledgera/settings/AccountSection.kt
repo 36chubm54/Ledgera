@@ -2,6 +2,7 @@
 
 package app.ledgera.settings
 
+import app.ledgera.ui.Expanding
 import app.ledgera.ui.LedgerTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -331,10 +332,18 @@ private fun ProfileOffContent(state: AccountUiState, viewModel: AccountViewModel
 @Composable
 private fun RestoreProfilesForm(state: AccountUiState, viewModel: AccountViewModel) {
     var open by remember { mutableStateOf(false) }
-    if (!open) {
-        TextButton(onClick = { open = true }, enabled = !state.busy) { LText("Bring other profiles to this device") }
-        return
+    Column {
+        Expanding(!open) {
+            TextButton(onClick = { open = true }, enabled = !state.busy) { LText("Bring other profiles to this device") }
+        }
+        Expanding(open, Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) { RestoreKeyFields(state, viewModel) { open = false } }
+        }
     }
+}
+
+@Composable
+private fun RestoreKeyFields(state: AccountUiState, viewModel: AccountViewModel, onCancel: () -> Unit) {
     var recoveryKey by remember { mutableStateOf("") }
     LText(
         "Enter the recovery key to see the profiles of the account and choose which ones to bring here.",
@@ -346,7 +355,7 @@ private fun RestoreProfilesForm(state: AccountUiState, viewModel: AccountViewMod
             onClick = { viewModel.restore(recoveryKey) },
             enabled = recoveryKey.length == RecoveryKeyText.LENGTH && !state.busy,
         ) { LText("Show the profiles") }
-        TextButton(onClick = { open = false }) { LText("Cancel") }
+        TextButton(onClick = onCancel) { LText("Cancel") }
     }
 }
 
@@ -430,19 +439,21 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
     val uriHandler = LocalUriHandler.current
     val localization = LocalAppLocalization.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.defaultServer.isEmpty() || showServer) {
-            LedgerTextField(
-                state.server,
-                viewModel::setServer,
-                label = { LText("Server address") },
-                supportingText = { LText("Your own Ledgera sync server, for example https://sync.example.com") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                enabled = !state.busy && state.stage == AccountStage.SIGNED_OUT,
-                modifier = Modifier.fillMaxWidth().shortcutTextInput(),
-            )
-        } else {
-            TextButton(onClick = { showServer = true }) { LText("Use your own server") }
+        val asksServer = state.defaultServer.isEmpty() || showServer
+        Column {
+            Expanding(!asksServer) { TextButton(onClick = { showServer = true }) { LText("Use your own server") } }
+            Expanding(asksServer, Modifier.fillMaxWidth()) {
+                LedgerTextField(
+                    state.server,
+                    viewModel::setServer,
+                    label = { LText("Server address") },
+                    supportingText = { LText("Your own Ledgera sync server, for example https://sync.example.com") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    enabled = !state.busy && state.stage == AccountStage.SIGNED_OUT,
+                    modifier = Modifier.fillMaxWidth().shortcutTextInput(),
+                )
+            }
         }
         val googleUrl = state.googleUrl
         if (googleUrl != null) {

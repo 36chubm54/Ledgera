@@ -1,5 +1,7 @@
 package app.ledgera.settings
 
+import androidx.compose.foundation.layout.padding
+import app.ledgera.ui.Expanding
 import androidx.compose.ui.draw.clip
 import app.ledgera.ui.CheckRow
 import app.ledgera.ui.touchRowHeight
@@ -102,33 +104,41 @@ internal fun BackupExportDialog(encrypted: Boolean, onExport: (String?) -> Unit,
 
 @Composable
 internal fun BackupExportFields(form: BackupExportForm) {
-    if (form.encrypted) {
-        ChoiceRow("Protected copy (.ledgera)", "Opens with the password below or with your recovery key.", form.protect) { form.protect = true }
-        ChoiceRow("Open copy (JSON)", "For other programs. Not encrypted.", !form.protect) { form.protect = false }
-    } else {
-        CheckRow("Protect with a password", form.protect) { form.protect = it }
-    }
-    if (form.protect) {
-        PasswordField("Password", form.password) { form.password = it }
-        PasswordField("Repeat the password", form.repeated) { form.repeated = it }
-        if (form.password.length >= BackupPassword.MIN_LENGTH) {
-            LText(BackupPassword.strength(form.password), style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+    Column {
+        if (form.encrypted) {
+            Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
+                ChoiceRow("Protected copy (.ledgera)", "Opens with the password below or with your recovery key.", form.protect) { form.protect = true }
+                ChoiceRow("Open copy (JSON)", "For other programs. Not encrypted.", !form.protect) { form.protect = false }
+            }
+        } else {
+            CheckRow("Protect with a password", form.protect) { form.protect = it }
         }
-        val said = form.password.isNotEmpty() && (form.password.length < BackupPassword.MIN_LENGTH || form.repeated.isNotEmpty())
-        FormErrors(form.problem.takeIf { said })
-        if (!form.encrypted) {
+        Expanding(form.protect, Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(top = LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
+                PasswordField("Password", form.password) { form.password = it }
+                PasswordField("Repeat the password", form.repeated) { form.repeated = it }
+                if (form.password.length >= BackupPassword.MIN_LENGTH) {
+                    LText(BackupPassword.strength(form.password), style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+                }
+                val said = form.password.isNotEmpty() && (form.password.length < BackupPassword.MIN_LENGTH || form.repeated.isNotEmpty())
+                FormErrors(form.problem.takeIf { said })
+                if (!form.encrypted) {
+                    LText(
+                        "Without the password this copy cannot be opened: Ledgera does not keep it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ledgera.colors.muted,
+                    )
+                }
+            }
+        }
+        Expanding(!form.protect, Modifier.fillMaxWidth()) {
             LText(
-                "Without the password this copy cannot be opened: Ledgera does not keep it.",
+                "Anyone who gets this file can read the whole ledger.",
+                Modifier.padding(top = LedgeraSpacing.md),
                 style = MaterialTheme.typography.bodySmall,
-                color = Ledgera.colors.muted,
+                color = if (form.encrypted) Ledgera.colors.warning else Ledgera.colors.muted,
             )
         }
-    } else {
-        LText(
-            "Anyone who gets this file can read the whole ledger.",
-            style = MaterialTheme.typography.bodySmall,
-            color = if (form.encrypted) Ledgera.colors.warning else Ledgera.colors.muted,
-        )
     }
 }
 

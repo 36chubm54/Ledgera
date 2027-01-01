@@ -1,5 +1,14 @@
 package app.ledgera.distribution
 
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.key
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.animation.animateContentSize
+import app.ledgera.ui.expanding
+import app.ledgera.ui.ExpandArrow
+import app.ledgera.ui.Expanding
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -195,12 +204,6 @@ private val DistributionDialogSaver = Saver<DistributionDialog?, List<Any>>(
     },
 )
 
-private sealed class DistributionTreeRow {
-    data class Group(val name: String) : DistributionTreeRow()
-    data class Item(val value: DistributionItem) : DistributionTreeRow()
-    data class Subitem(val itemId: Long, val value: DistributionSubitem) : DistributionTreeRow()
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StructurePane(state: DistributionUiState, viewModel: DistributionViewModel, openDialog: (DistributionDialog) -> Unit, modifier: Modifier) {
@@ -215,65 +218,20 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
             val groupedItems = state.items
                 .groupBy { it.groupName.ifBlank { "Ungrouped" } }
                 .toSortedMap()
-            val treeRows = buildList {
+            val scroll = rememberScrollState()
+            val selectedRow = remember { SelectedRow() }
+            LaunchedEffect(state.selectedItemId, state.selectedSubitemId) { selectedRow.show(scroll) }
+            Column(Modifier.fillMaxWidth().weight(1f, fill = !phone).onPlaced { selectedRow.viewport = it }.verticalScroll(scroll)) {
                 groupedItems.forEach { (group, groupItems) ->
-                    add(DistributionTreeRow.Group(group))
-                    if (group !in state.collapsedGroups) {
-                        groupItems.forEach { item ->
-                            add(DistributionTreeRow.Item(item))
-                            if ("item-${item.id}" in state.expandedIds) {
-                                item.subitems.forEach { add(DistributionTreeRow.Subitem(item.id, it)) }
-                            }
+                    key(group) {
+                        val open = group !in state.collapsedGroups
+                        TextButton(onClick = { viewModel.toggleGroup(group) }) {
+                            ExpandArrow(open)
+                            Text(LocalAppLocalization.current.text(group), Modifier.padding(start = LedgeraSpacing.xs))
                         }
-                    }
-                }
-            }
-            val listState = rememberLazyListState()
-            val selectedRowIndex = treeRows.indexOfFirst { row ->
-                when (row) {
-                    is DistributionTreeRow.Item -> row.value.id == state.selectedItemId && state.selectedSubitemId == null
-                    is DistributionTreeRow.Subitem -> row.itemId == state.selectedItemId && row.value.id == state.selectedSubitemId
-                    is DistributionTreeRow.Group -> false
-                }
-            }
-            LaunchedEffect(selectedRowIndex) {
-                if (selectedRowIndex >= 0) listState.animateScrollToItem(selectedRowIndex)
-            }
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = !phone),
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                items(treeRows, key = {
-                    when (it) {
-                        is DistributionTreeRow.Group -> "group-${it.name}"
-                        is DistributionTreeRow.Item -> "item-${it.value.id}"
-                        is DistributionTreeRow.Subitem -> "sub-${it.value.id}"
-                    }
-                }) { row ->
-                    when (row) {
-                        is DistributionTreeRow.Group -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { viewModel.toggleGroup(row.name) }) {
-                                Text(
-                                    (if (row.name in state.collapsedGroups) "▸ " else "▾ ") +
-                                        LocalAppLocalization.current.text(row.name),
-                                )
-                            }
+                        Expanding(open, Modifier.fillMaxWidth(), followsContent = false) {
+                            Column { groupItems.forEach { key(it.id) { DistributionItemRows(it, state, viewModel, selectedRow) } } }
                         }
-                        is DistributionTreeRow.Item -> DistributionItemRow(
-                            item = row.value,
-                            selected = row.value.id == state.selectedItemId && state.selectedSubitemId == null,
-                            expanded = "item-${row.value.id}" in state.expandedIds,
-                            viewModel = viewModel,
-                        )
-                        is DistributionTreeRow.Subitem -> DistributionSubitemRow(
-                            itemId = row.itemId,
-                            subitem = row.value,
-                            selected = row.itemId == state.selectedItemId && row.value.id == state.selectedSubitemId,
-                            viewModel = viewModel,
-                        )
                     }
                 }
             }
@@ -281,7 +239,7 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
             val selectedSubitem = selectedItem?.subitems?.firstOrNull { it.id == state.selectedSubitemId }
             WhenEditable {
                 FlowRow(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().animateContentSize(expanding()),
                     horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                 ) {
@@ -316,6 +274,49 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
     }
 }
 
+/** An item and, under it, its subitems. The gaps are inside of what opens, so they open with it. */
+@Composable
+private fun DistributionItemRows(item: DistributionItem, state: DistributionUiState, viewModel: DistributionViewModel, selectedRow: SelectedRow) {
+    val expanded = "item-${item.id}" in state.expandedIds
+    val itemSelected = item.id == state.selectedItemId
+    Column {
+        val selected = itemSelected && state.selectedSubitemId == null
+        Box(Modifier.padding(top = RowGap).then(if (selected) selectedRow.place else Modifier)) {
+            DistributionItemRow(item, selected, expanded, viewModel)
+        }
+        Expanding(expanded && item.subitems.isNotEmpty(), Modifier.fillMaxWidth()) {
+            Column {
+                item.subitems.forEach { subitem ->
+                    key(subitem.id) {
+                        val subitemSelected = itemSelected && subitem.id == state.selectedSubitemId
+                        Box(Modifier.padding(top = RowGap).then(if (subitemSelected) selectedRow.place else Modifier)) {
+                            DistributionSubitemRow(item.id, subitem, subitemSelected, viewModel)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val RowGap = 2.dp
+
+/** Scrolls the structure, and not the page around it, to the row the keyboard selects. */
+private class SelectedRow {
+    var viewport: LayoutCoordinates? = null
+    private var row: LayoutCoordinates? = null
+    val place = Modifier.onPlaced { row = it }
+
+    suspend fun show(scroll: ScrollState) {
+        withFrameNanos { }
+        val view = viewport?.takeIf { it.isAttached } ?: return
+        val row = row?.takeIf { it.isAttached } ?: return
+        val top = view.localPositionOf(row).y
+        val below = top + row.size.height - view.size.height
+        if (top < 0f) scroll.animateScrollBy(top) else if (below > 0f) scroll.animateScrollBy(below)
+    }
+}
+
 @Composable
 private fun DistributionItemRow(
     item: DistributionItem,
@@ -338,7 +339,7 @@ private fun DistributionItemRow(
             Box(
                 Modifier.width(32.dp).clip(MaterialTheme.shapes.small).clickable { viewModel.toggleExpanded(id) }.touchRowHeight(),
                 contentAlignment = Alignment.Center,
-            ) { Text(if (expanded) "▾" else "▸") }
+            ) { ExpandArrow(expanded) }
         } else {
             Spacer(Modifier.width(32.dp))
         }

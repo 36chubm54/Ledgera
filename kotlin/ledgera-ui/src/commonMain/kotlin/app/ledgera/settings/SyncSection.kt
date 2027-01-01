@@ -2,6 +2,7 @@
 
 package app.ledgera.settings
 
+import app.ledgera.ui.Expanding
 import androidx.compose.ui.draw.clip
 import app.ledgera.ui.LedgerTextField
 import androidx.compose.ui.text.style.TextOverflow
@@ -477,31 +478,35 @@ private fun PeerRow(
                     LText("Waiting to be sent: $pending", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.warning)
                 }
                 peer.lastExchangeAt?.let { at ->
-                    // Plain text, not a button: a button's rounded shape cuts the letters when the line wraps.
-                    LText(
-                        "Last exchange: ${formatSyncTime(at)} · ↓ ${peer.lastReceived} · ↑ ${peer.lastSent}",
-                        modifier = Modifier
-                            .clip(MaterialTheme.shapes.extraSmall)
-                            .clickable(role = Role.Button) { expanded = !expanded }
-                            .padding(vertical = LedgeraSpacing.xs),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ledgera.colors.muted,
-                    )
-                    if (expanded) {
-                        if (peer.lastReceived == 0L && peer.lastSent == 0L) {
-                            LText("Nothing changed", style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (peer.lastReceivedByTable.isNotEmpty()) {
-                            LText(
-                                "Received: ${breakdown(peer.lastReceivedByTable) { localization.text(it) }}",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        if (peer.lastSentByTable.isNotEmpty()) {
-                            LText(
-                                "Sent: ${breakdown(peer.lastSentByTable) { localization.text(it) }}",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
+                    Column {
+                        // Plain text, not a button: a button's rounded shape cuts the letters when the line wraps.
+                        LText(
+                            "Last exchange: ${formatSyncTime(at)} · ↓ ${peer.lastReceived} · ↑ ${peer.lastSent}",
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.extraSmall)
+                                .clickable(role = Role.Button) { expanded = !expanded }
+                                .padding(vertical = LedgeraSpacing.xs),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ledgera.colors.muted,
+                        )
+                        Expanding(expanded) {
+                            Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (peer.lastReceived == 0L && peer.lastSent == 0L) {
+                                    LText("Nothing changed", style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (peer.lastReceivedByTable.isNotEmpty()) {
+                                    LText(
+                                        "Received: ${breakdown(peer.lastReceivedByTable) { localization.text(it) }}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                if (peer.lastSentByTable.isNotEmpty()) {
+                                    LText(
+                                        "Sent: ${breakdown(peer.lastSentByTable) { localization.text(it) }}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
