@@ -2,12 +2,31 @@ package app.ledgera.distribution
 
 import app.ledgera.ui.ENTRY_GONE_NOTICE
 import app.ledgera.ui.inFormScene
+import app.ledgera.localization.AppLanguage
+import app.ledgera.localization.AppLocalization
+import app.ledgera.localization.LocalizationCatalogs
+import androidx.compose.foundation.rememberScrollState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
 class DistributionDialogTest {
+    @Test
+    fun onlyTheNameOfTheProgramIsTranslatedInTheGroups() {
+        val viewModel = DistributionViewModel(
+            FakeDistributionEngine(listOf(item(1, "Future"), item(2, ""))),
+            CoroutineScope(Dispatchers.Unconfined),
+        )
+        viewModel.refresh()
+        val words = AppLocalization(AppLanguage.RUSSIAN, "KZ", LocalizationCatalogs(mapOf(AppLanguage.RUSSIAN to mapOf("Future" to "Будущий", "Ungrouped" to "Без группы"))))
+        inFormScene({ DistributionScreen(viewModel, rememberScrollState()) }, localization = words) {
+            assertTrue(shows("Future"))
+            assertTrue(shows("Без группы"))
+        }
+    }
+
     @Test
     fun enterSavesWhatIsTyped() {
         val engine = FakeDistributionEngine()
