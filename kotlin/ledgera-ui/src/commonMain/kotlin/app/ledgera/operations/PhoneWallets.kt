@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,6 +53,25 @@ internal fun walletsTotal(wallets: List<WalletOption>): Money? {
     val counted = wallets.filter { it.missingRates.isEmpty() }.map { it.balance }
     val currency = counted.firstOrNull()?.currency ?: return null
     return if (counted.all { it.currency.equals(currency, ignoreCase = true) }) counted.sum(currency) else null
+}
+
+/** Over the wallets of a computer, which are all in view: one wallet is its own total. */
+@Composable
+internal fun WalletsTotalRow(wallets: List<WalletOption>) {
+    val total = walletsTotal(wallets)
+    if (wallets.size < 2 || total == null) return
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LText("Total balance", Modifier.weight(1f), color = Ledgera.colors.muted)
+            AmountText(total, MaterialTheme.typography.titleLarge)
+        }
+        NoRate(wallets.flatMap { it.missingRates }.distinct())
+        HorizontalDivider(Modifier.padding(top = LedgeraSpacing.sm))
+    }
 }
 
 /** The wallets over the journal of a phone: many of them are one total that opens into the list. */
