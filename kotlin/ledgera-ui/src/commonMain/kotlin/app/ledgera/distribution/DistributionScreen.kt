@@ -216,7 +216,7 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
             if (validation.isEmpty() && state.items.isNotEmpty()) LText("Structure is valid", color = Ledgera.colors.success, style = MaterialTheme.typography.bodySmall)
             validation.forEach { LText(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             val groupedItems = state.items
-                .groupBy { it.groupName.ifBlank { "Ungrouped" } }
+                .groupBy { it.groupKey() }
                 .toSortedMap()
             val scroll = rememberScrollState()
             val selectedRow = remember { SelectedRow() }
@@ -227,7 +227,8 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
                         val open = group !in state.collapsedGroups
                         TextButton(onClick = { viewModel.toggleGroup(group) }) {
                             ExpandArrow(open)
-                            Text(LocalAppLocalization.current.text(group), Modifier.padding(start = LedgeraSpacing.xs))
+                            // A name given by the person is not translated.
+                            Text(if (group == UNGROUPED) LocalAppLocalization.current.text(group) else group, Modifier.padding(start = LedgeraSpacing.xs))
                         }
                         Expanding(open, Modifier.fillMaxWidth(), followsContent = false) {
                             Column { groupItems.forEach { key(it.id) { DistributionItemRows(it, state, viewModel, selectedRow) } } }
