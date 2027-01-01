@@ -597,6 +597,7 @@ internal fun WalletBalancesCard(
         if (wallets.isEmpty()) {
             if (!loading) EmptyState("No wallets found in the selected database")
         } else {
+            WalletsTotalRow(wallets)
             Column(
                 modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),

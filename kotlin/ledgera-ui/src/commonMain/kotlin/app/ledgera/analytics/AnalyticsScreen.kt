@@ -227,7 +227,7 @@ internal fun SummaryCard(snapshot: AnalyticsSnapshot) {
     val summary = snapshot.summary
     val netWorth = ratedAmount(summary.netWorthBase, snapshot.capitalMissingRates.isNotEmpty()) { it.regionAmount() }
     val totals: @Composable () -> Unit = {
-        LedgerRow("Money in wallets", netWorth)
+        LedgerRow("Money in wallets at the end of the period", netWorth)
         LedgerRow("Savings rate", "${summary.savingsRate.regionDecimal()}%")
         LedgerRow("Burn rate", summary.burnRate.regionAmount())
         LedgerRow("Average monthly income", summary.averageMonthlyIncome.regionAmount())
