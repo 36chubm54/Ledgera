@@ -844,7 +844,7 @@ internal fun AutomaticBackupsSection(
 ) {
     if (copies.isEmpty()) return
     SectionCard("Entries before replacement") {
-        Caption("Copies that Ledgera made by itself before the data of a sync group replaced your entries or another device deleted many of them")
+        Caption("Copies that Ledgera made by itself before the data of a sync group replaced your entries or before many of them were deleted")
         val moments = DateValidation.formatMoments(copies.map { it.madeAt })
         copies.zip(moments) { copy, moment ->
             AdaptiveRow(

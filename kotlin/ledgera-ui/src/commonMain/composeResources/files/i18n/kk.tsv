@@ -232,7 +232,7 @@ Delete all	Барлығын жою
 Delete all mandatory templates?	Барлық міндетті үлгілер жойылсын ба?
 Delete all mandatory templates? Existing operation rows are kept.	Барлық міндетті үлгілер жойылсын ба? Бар операциялар сақталады.
 Delete all operations	Барлық операцияны жою
-Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Жеке операциялар, жасалған міндетті жолдар, аударымдар және қарызға байланыстырылған операциялар жойылсын ба? Сәйкес қарыз төлемдерінің тарихы да жойылады. Қолдау көрсетілмейтін жолдар сақталады.
+Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept. A copy of the ledger is saved first: it is under Settings, Data.	Жеке операциялар, жасалған міндетті жолдар, аударымдар және қарызға байланыстырылған операциялар жойылсын ба? Сәйкес қарыз төлемдерінің тарихы да жойылады. Қолдау көрсетілмейтін жолдар сақталады. Алдымен есептің көшірмесі сақталады: ол баптаулардың «Деректер» бетінде болады.
 Delete budget	Бюджетті жою
 Delete budget?	Бюджет жойылсын ба?
 Delete debt	Қарызды жою
@@ -1385,6 +1385,7 @@ Savings {rate}%	Жинақ {rate}%
 No active assets	Белсенді активтер жоқ
 The file could not be read	Файлды оқу мүмкін болмады
 The file could not be saved	Файлды сақтау мүмкін болмады
+Nothing was deleted: a copy of the ledger could not be saved	Ештеңе жойылған жоқ: есептің көшірмесін сақтау мүмкін болмады
 The report file could not be created	Есеп файлын жасау мүмкін болмады
 The file is damaged or is not a Ledgera backup	Файл бүлінген немесе бұл Ledgera сақтық көшірмесі емес
 The backup was made by a newer version of Ledgera	Көшірме Ledgera-ның жаңарақ нұсқасында жасалған: алдымен бағдарламаны жаңартыңыз
@@ -1626,7 +1627,7 @@ Loading was cancelled. This device is as it was before.	Жүктеу тоқта�
 The ledger of {name} has not arrived: its loading was cancelled.	{name} құрылғысындағы есеп келмеді: жүктеу тоқтатылды.
 Cancelling…	Тоқтатылуда…
 Entries before replacement	Ауыстыруға дейінгі жазбалар
-Copies that Ledgera made by itself before the data of a sync group replaced your entries or another device deleted many of them	Синхрондау тобының деректері жазбаларыңызды ауыстырмас бұрын немесе басқа құрылғы олардың көбін жоймас бұрын Ledgera өзі жасаған көшірмелер
+Copies that Ledgera made by itself before the data of a sync group replaced your entries or before many of them were deleted	Синхрондау тобының деректері жазбаларыңызды ауыстырмас бұрын немесе олардың көбі жойылмас бұрын Ledgera өзі жасаған көшірмелер
 Save to a file	Файлға сақтау
 The copy was saved to {path}	Көшірме {path} файлына сақталды
 This copy is no longer there	Бұл көшірме енді жоқ

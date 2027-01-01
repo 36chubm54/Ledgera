@@ -2,6 +2,19 @@
 
 use super::*;
 use crate::wallet_funds::{WalletMoney, planned_overdrafts};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// [`delete_all_operations`] as a person asks for it: a copy of the ledger is
+/// saved first, and without one nothing is deleted.
+pub fn delete_all_operations_keeping_copy(db_path: &str) -> StorageResult<OperationDeleteResult> {
+    if !crate::is_view_only(db_path) {
+        let now_s = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |now| i64::try_from(now.as_secs()).unwrap_or(0));
+        crate::back_up_before_deletion(db_path, now_s).map_err(crate::refusal::uncopied_ledger)?;
+    }
+    delete_all_operations(db_path)
+}
 
 pub fn delete_all_operations(db_path: &str) -> StorageResult<OperationDeleteResult> {
     let result = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
@@ -551,6 +564,45 @@ mod tests {
     use super::*;
     use crate::test_support::*;
     use rusqlite::Connection;
+
+    #[test]
+    fn deleting_all_operations_keeps_a_copy_or_deletes_nothing() {
+        let folder = std::env::temp_dir().join(format!("ledgera-delete-all-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let ledger = folder.join("ledger.db").to_string_lossy().into_owned();
+        crate::initialize_database(&ledger).unwrap();
+        Connection::open(&ledger)
+            .unwrap()
+            .execute(
+                "INSERT INTO records (type, date, wallet_id, amount_original, amount_original_minor,
+                                      currency, rate_at_operation, amount_base, amount_base_minor,
+                                      category)
+                 VALUES ('income', '2026-01-05', 1, 10, 1000, 'KZT', 1, 10, 1000, 'Gift')",
+                [],
+            )
+            .unwrap();
+        let records = || {
+            filtered_record_list_rows(&ledger, &RecordFilterPayload::default())
+                .unwrap()
+                .len()
+        };
+
+        // No folder can be made where a file stands.
+        let backups = crate::automatic_backup_folder(&ledger);
+        std::fs::write(&backups, "").unwrap();
+        let refusal = delete_all_operations_keeping_copy(&ledger).unwrap_err();
+        assert!(refusal.starts_with("Nothing was deleted: a copy of the ledger could not be saved\n"));
+        assert_eq!(records(), 1);
+
+        std::fs::remove_file(&backups).unwrap();
+        assert_eq!(delete_all_operations_keeping_copy(&ledger).unwrap().deleted_records, 1);
+        assert_eq!(records(), 0);
+        let copies = crate::automatic_backups(&ledger).unwrap();
+        assert_eq!(copies.len(), 1);
+        crate::import_backup(&ledger, &copies[0].path, None).unwrap();
+        assert_eq!(records(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn overdrafts_after_delete_name_the_strict_wallets_left_below_zero() {

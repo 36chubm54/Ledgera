@@ -232,7 +232,7 @@ Delete all	Delete all
 Delete all mandatory templates?	Delete all mandatory templates?
 Delete all mandatory templates? Existing operation rows are kept.	Delete all mandatory templates? Existing operation rows are kept.
 Delete all operations	Delete all operations
-Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.
+Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept. A copy of the ledger is saved first: it is under Settings, Data.	Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept. A copy of the ledger is saved first: it is under Settings, Data.
 Delete budget	Delete budget
 Delete budget?	Delete budget?
 Delete debt	Delete debt
@@ -1385,6 +1385,7 @@ Savings {rate}%	Savings {rate}%
 No active assets	No active assets
 The file could not be read	The file could not be read
 The file could not be saved	The file could not be saved
+Nothing was deleted: a copy of the ledger could not be saved	Nothing was deleted: a copy of the ledger could not be saved
 The report file could not be created	The report file could not be created
 The file is damaged or is not a Ledgera backup	The file is damaged or is not a Ledgera backup
 The backup was made by a newer version of Ledgera	The backup was made by a newer version of Ledgera: update the app first
@@ -1626,7 +1627,7 @@ Loading was cancelled. This device is as it was before.	Loading was cancelled. T
 The ledger of {name} has not arrived: its loading was cancelled.	The ledger of {name} has not arrived: its loading was cancelled.
 Cancelling…	Cancelling…
 Entries before replacement	Entries before replacement
-Copies that Ledgera made by itself before the data of a sync group replaced your entries or another device deleted many of them	Copies that Ledgera made by itself before the data of a sync group replaced your entries or another device deleted many of them
+Copies that Ledgera made by itself before the data of a sync group replaced your entries or before many of them were deleted	Copies that Ledgera made by itself before the data of a sync group replaced your entries or before many of them were deleted
 Save to a file	Save to a file
 The copy was saved to {path}	The copy was saved to {path}
 This copy is no longer there	This copy is no longer there

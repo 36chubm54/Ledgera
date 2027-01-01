@@ -232,7 +232,7 @@ Delete all	Удалить все
 Delete all mandatory templates?	Удалить все обязательные шаблоны?
 Delete all mandatory templates? Existing operation rows are kept.	Удалить все обязательные шаблоны? Существующие операции останутся.
 Delete all operations	Удалить все операции
-Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Удалить отдельные операции, созданные обязательные строки, переводы и связанные с долгами операции? Соответствующие записи об оплате долга тоже будут удалены. Неподдерживаемые строки сохранятся.
+Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept. A copy of the ledger is saved first: it is under Settings, Data.	Удалить отдельные операции, созданные обязательные строки, переводы и связанные с долгами операции? Соответствующие записи об оплате долга тоже будут удалены. Неподдерживаемые строки сохранятся. Сначала сохранится копия учёта: она появится в настройках, на странице «Данные».
 Delete budget	Удалить бюджет
 Delete budget?	Удалить бюджет?
 Delete debt	Удалить долг
@@ -1385,6 +1385,7 @@ Savings {rate}%	Сбережения {rate}%
 No active assets	Действующих активов нет
 The file could not be read	Не удалось прочитать файл
 The file could not be saved	Не удалось сохранить файл
+Nothing was deleted: a copy of the ledger could not be saved	Ничего не удалено: не получилось сохранить копию учёта
 The report file could not be created	Не удалось создать файл отчёта
 The file is damaged or is not a Ledgera backup	Файл повреждён или это не резервная копия Ledgera
 The backup was made by a newer version of Ledgera	Копия сделана более новой версией Ledgera: сначала обновите программу
@@ -1626,7 +1627,7 @@ Loading was cancelled. This device is as it was before.	Загрузка отм�
 The ledger of {name} has not arrived: its loading was cancelled.	Учёт с устройства {name} не пришёл: загрузка отменена.
 Cancelling…	Отменяем…
 Entries before replacement	Записи до замены
-Copies that Ledgera made by itself before the data of a sync group replaced your entries or another device deleted many of them	Копии, которые Ledgera сделала сама, прежде чем данные группы синхронизации заменили ваши записи или другое устройство удалило многие из них
+Copies that Ledgera made by itself before the data of a sync group replaced your entries or before many of them were deleted	Копии, которые Ledgera сделала сама, прежде чем данные группы синхронизации заменили ваши записи или многие из них были удалены
 Save to a file	Сохранить в файл
 The copy was saved to {path}	Копия сохранена в {path}
 This copy is no longer there	Этой копии больше нет

@@ -1454,7 +1454,7 @@ private fun DeleteTransferConfirmDialog(
 private fun DeleteAllConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     ConfirmDeleteDialog(
         title = "Delete all operations",
-        message = "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.",
+        message = "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept. A copy of the ledger is saved first: it is under Settings, Data.",
         confirmLabel = "Delete all",
         onConfirm = onConfirm,
         onDismiss = onCancel,

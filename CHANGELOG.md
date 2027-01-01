@@ -217,6 +217,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Operations: "Delete all" saves a copy of the ledger first, and deletes nothing when it cannot. The copy is under Settings, Data. Only the other devices made one before.
 - Sync between devices no longer fails to start, with "Sync failed" until the next launch, when the ledger is being written at the same moment. It happened as the app opened, mostly on a slow device.
 - Sync: a transfer changed on two devices, the sum on one and the day on the other, keeps both changes. When both changed the same thing, the later edit wins for the transfer, its operations and the commission together. Before, the transfer and its operations could show different sums.
 - Sync: when two devices change different things in one operation, both get both changes, whichever asks first. One of them could keep only its own change. Operations that stayed different are made the same after the update.

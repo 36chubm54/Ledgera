@@ -18,6 +18,10 @@ pub(crate) fn unsaved_file(cause: impl Display) -> String {
     with_cause("The file could not be saved", cause)
 }
 
+pub(crate) fn uncopied_ledger(cause: impl Display) -> String {
+    with_cause("Nothing was deleted: a copy of the ledger could not be saved", cause)
+}
+
 pub(crate) fn unbuilt_report(cause: impl Display) -> String {
     with_cause("The report file could not be created", cause)
 }

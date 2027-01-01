@@ -31,7 +31,7 @@ use ledgera_engine_storage::{
     debt_close_validated, debt_create, debt_delete, debt_delete_payment, debt_payment_rows,
     debt_overpaid_minor, debt_register_payment_validated, debt_register_write_off_validated, debt_rows,
     debt_update,
-    delete_all_operations, delete_currency_provider_definition, delete_currency_rate,
+    delete_all_operations_keeping_copy, delete_currency_provider_definition, delete_currency_rate,
     delete_operations_selection, overdrafts_after_delete, delete_standalone_record, delete_transfer, delete_wallet,
     distinct_record_categories, distinct_record_notes, distribution_available_months,
     distribution_create_item, distribution_create_subitem, distribution_delete_item,
@@ -2236,7 +2236,7 @@ impl LedgeraEngine {
     }
 
     pub fn delete_all_operations(&self) -> Result<OperationDeleteResultDto, LedgeraEngineError> {
-        delete_all_operations(&self.db_path)
+        delete_all_operations_keeping_copy(&self.db_path)
             .map(operation_delete_to_dto)
             .map_err(storage_error)
     }
@@ -5671,6 +5671,9 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        for copy in engine.automatic_backups().unwrap() {
+            fs::remove_file(copy.path).unwrap();
+        }
         fs::remove_file(db_path).ok();
     }
 

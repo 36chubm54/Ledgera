@@ -265,6 +265,8 @@ pages of one deletion (the same feed, until its last page or ten minutes of
 silence). The next deletion makes another one if anything entered the journal
 since the last copy and is still in the ledger: its numbers tell, not a clock.
 The newest three are kept, and copies of other names are never removed. When the copy fails, the exchange goes on.
+"Delete all" on this device makes such a copy as well, whether it syncs or not
+(`delete_all_operations_keeping_copy`), and deletes nothing when it fails.
 
 The main wallet has one identity in every ledger, so merging would lose the
 starting balance of the joining device. When a ledger is merged into a group

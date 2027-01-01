@@ -144,7 +144,7 @@ pub fn protect_automatic_backups(db_path: &str) -> StorageResult<usize> {
 }
 
 pub const AUTOMATIC_PREFIX: &str = "ledgera-before-sync-";
-/// Copies made before another device deleted many entries here.
+/// Copies made before many entries were deleted, here or by another device.
 const DELETION_PREFIX: &str = "ledgera-before-deletion-";
 /// How many of those are kept; the others are never removed.
 const DELETION_COPIES: usize = 3;
@@ -212,7 +212,7 @@ pub fn has_deletion_backup(db_path: &str, made_at: i64) -> bool {
     deletion_backups(db_path).is_ok_and(|made| made.iter().any(|copy| copy.made_at == made_at))
 }
 
-/// A copy of the ledger before another device deletes many entries here. Only
+/// A copy of the ledger before many entries are deleted. Only
 /// the newest few of these are kept. Returns the time in its name: a second
 /// later for each copy of the same second.
 pub fn back_up_before_deletion(db_path: &str, now_s: i64) -> StorageResult<i64> {
