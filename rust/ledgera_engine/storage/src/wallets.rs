@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::current_rates::{CurrentRates, CurrentTotal};
+use crate::wallet_funds::amount_in_wallet_currency;
 
 pub(crate) fn ensure_wallet_profile_schema(conn: &Connection) -> StorageResult<()> {
     if !table_has_column(conn, "wallets", "color")? {
@@ -570,25 +571,33 @@ pub(crate) struct WalletCurrentBalance {
     pub(crate) total: CurrentTotal,
     /// The part of `total` held in the wallet's own currency, in that currency: it needs no rate.
     pub(crate) own_minor: i64,
-    /// The rest of `total`: records of the wallet in other currencies.
+    /// The rest of `total`: records of the wallet in other currencies, at their own rates.
     pub(crate) other: CurrentTotal,
 }
 
-fn is_expense(record_type: &str) -> bool {
-    matches!(record_type, "expense" | "mandatory_expense")
+/// How a wallet counts one of its records, as two columns over `records`: the currency of the
+/// amount (nothing for the base currency) and the amount in minor units, negative for money out.
+///
+/// A record in the wallet's own currency counts as it is. One in another currency counts at the
+/// rate of its operation (`amount_base`), as in the Python contract: that much left or came into
+/// the wallet then, and a later rate does not change it.
+pub(crate) fn wallet_money_columns() -> (String, String) {
+    let own = "UPPER(TRIM(records.currency)) = \
+               (SELECT UPPER(TRIM(wallets.currency)) FROM wallets WHERE wallets.id = records.wallet_id)";
+    let original = signed_minor_amount_expr("records.amount_original", "records.type");
+    let base = signed_minor_amount_expr("records.amount_base", "records.type");
+    (
+        format!("CASE WHEN {own} THEN UPPER(TRIM(records.currency)) END"),
+        format!("CASE WHEN {own} THEN {original} ELSE {base} END"),
+    )
 }
 
-fn signed_current_amount(
-    rates: &CurrentRates,
-    record_type: &str,
-    amount_minor: i64,
-    currency: &str,
-) -> CurrentTotal {
-    let amount = rates.convert(amount_minor, currency);
-    if is_expense(record_type) {
-        amount.negated()
-    } else {
-        amount
+/// An amount of [`wallet_money_columns`] in the base currency: money in the wallet's own
+/// currency at the current rate.
+fn wallet_money(rates: &CurrentRates, currency: Option<&str>, minor: i64) -> CurrentTotal {
+    match currency {
+        Some(currency) => rates.convert(minor, currency),
+        None => CurrentTotal::base(minor),
     }
 }
 
@@ -603,35 +612,30 @@ pub(crate) fn wallet_current_balances(
         .into_iter()
         .filter(|wallet| wallet.is_active)
         .collect::<Vec<_>>();
+    let (currency_column, minor_column) = wallet_money_columns();
     let mut stmt = conn
-        .prepare(
-            "SELECT type, amount_original, amount_original_minor, currency FROM records WHERE wallet_id = ?1",
-        )
+        .prepare(&format!(
+            "SELECT {currency_column} AS counted_in, SUM({minor_column}) FROM records
+             WHERE wallet_id = ?1 GROUP BY counted_in"
+        ))
         .map_err(sqlite_err)?;
     let mut result = Vec::with_capacity(wallets.len());
     for wallet in wallets {
-        let mut total = rates.convert(wallet.initial_balance, &wallet.currency);
         let mut own_minor = wallet.initial_balance;
         let mut other = CurrentTotal::default();
         let rows = stmt
             .query_map([wallet.id], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    money_minor_from_sql_row(row, 1, 2)?,
-                    row.get::<_, String>(3)?,
-                ))
+                Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?))
             })
             .map_err(sqlite_err)?;
         for row in rows {
-            let (record_type, amount, currency) = row.map_err(sqlite_err)?;
-            let current = signed_current_amount(rates, &record_type, amount, &currency);
-            total.add(&current);
-            if currency.trim().eq_ignore_ascii_case(wallet.currency.trim()) {
-                own_minor += if is_expense(&record_type) { -amount } else { amount };
-            } else {
-                other.add(&current);
+            match row.map_err(sqlite_err)? {
+                (Some(_), minor) => own_minor += minor,
+                (None, minor) => other.add(&CurrentTotal::base(minor)),
             }
         }
+        let mut total = rates.convert(own_minor, &wallet.currency);
+        total.add(&other);
         result.push(WalletCurrentBalance {
             id: wallet.id,
             name: wallet.name,
@@ -735,11 +739,12 @@ pub fn wallet_current_balance_series(
         .into_iter()
         .filter(|wallet| wallet.is_active)
         .collect::<Vec<_>>();
+    let (currency_column, minor_column) = wallet_money_columns();
     let mut stmt = conn
-        .prepare(
-            "SELECT date, type, amount_original, amount_original_minor, currency \
-             FROM records WHERE wallet_id = ?1 ORDER BY id",
-        )
+        .prepare(&format!(
+            "SELECT date, {currency_column}, {minor_column} \
+             FROM records WHERE wallet_id = ?1 ORDER BY id"
+        ))
         .map_err(sqlite_err)?;
     let mut result = Vec::with_capacity(wallets.len());
     for wallet in wallets {
@@ -747,9 +752,8 @@ pub fn wallet_current_balance_series(
             .query_map([wallet.id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    money_minor_from_sql_row(row, 2, 3)?,
-                    row.get::<_, String>(4)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, i64>(2)?,
                 ))
             })
             .map_err(sqlite_err)?
@@ -759,8 +763,8 @@ pub fn wallet_current_balance_series(
         // Integer arithmetic, so the last point is exactly the balance shown next to the
         // sparkline whatever order the records are added in.
         let mut dated = Vec::with_capacity(rows.len());
-        for (date, record_type, amount, currency) in rows {
-            dated.push((date, signed_current_amount(&rates, &record_type, amount, &currency)));
+        for (date, currency, minor) in rows {
+            dated.push((date, wallet_money(&rates, currency.as_deref(), minor)));
         }
         if running.incomplete() || dated.iter().any(|(_, amount)| amount.incomplete()) {
             result.push(WalletBalanceSeriesRow {
@@ -829,9 +833,9 @@ pub(crate) fn wallet_is_active_in_tx(
 
 /// Balance of a wallet in its own currency, in minor units.
 ///
-/// Records in the wallet's currency count exactly. A record in another
-/// currency is converted at the current rates, as `wallet_current_balance_rows`
-/// does, so the funds check agrees with the balance the user sees.
+/// Records in the wallet's currency count exactly, one in another currency at the rate of its
+/// operation ([`wallet_money_columns`]), as `wallet_current_balance_rows` does, so the funds
+/// check agrees with the balance the user sees.
 pub(crate) fn wallet_native_balance_minor_in_tx(
     tx: &Connection,
     wallet_id: i64,
@@ -846,39 +850,29 @@ pub(crate) fn wallet_native_balance_minor_in_tx(
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
         )
         .map_err(sqlite_err)?;
-    let signed_expr = signed_minor_amount_expr("amount_original", "type");
+    let (currency_column, minor_column) = wallet_money_columns();
     let sql = format!(
-        "SELECT UPPER(TRIM(currency)), COALESCE(SUM({signed_expr}), 0)
+        "SELECT {currency_column} AS counted_in, SUM({minor_column})
          FROM records
          WHERE wallet_id = ?1
-         GROUP BY UPPER(TRIM(currency))"
+         GROUP BY counted_in"
     );
     let sums = {
         let mut stmt = tx.prepare(&sql).map_err(sqlite_err)?;
         stmt.query_map([wallet_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?))
         })
         .map_err(sqlite_err)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(sqlite_err)?
     };
     let mut balance_minor = initial_minor;
-    let mut rate_context: Option<(String, String, String)> = None;
     for (currency, sum_minor) in sums {
-        if currency == wallet_currency || sum_minor == 0 {
-            balance_minor += sum_minor;
-            continue;
-        }
-        if rate_context.is_none() {
-            let base = base_currency_code_in_tx(tx)?;
-            let (year, month, day) = current_local_date();
-            let today = format!("{year:04}-{month:02}-{day:02}");
-            let wallet_rate = resolve_currency_rate_in_tx(tx, &base, &wallet_currency, &today)?;
-            rate_context = Some((base, today, wallet_rate));
-        }
-        let (base, today, wallet_rate) = rate_context.as_ref().expect("rate context is set");
-        let record_rate = resolve_currency_rate_in_tx(tx, base, &currency, today)?;
-        balance_minor += convert_minor_units_by_rate_ratio(sum_minor, &record_rate, wallet_rate)?;
+        balance_minor += if currency.is_some() || sum_minor == 0 {
+            sum_minor
+        } else {
+            amount_in_wallet_currency(tx, sum_minor, &base_currency_code_in_tx(tx)?, &wallet_currency)?
+        };
     }
     Ok(balance_minor)
 }

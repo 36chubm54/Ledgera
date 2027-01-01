@@ -218,6 +218,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Wallets: an operation in another currency counts in the balance at the rate of its operation, as in the Tkinter build, and not at the current one. A balance in the base currency no longer changes by itself when the rate does, is the same on every device, and needs no rate. The sparkline, net worth, goals, the funds check and the balances offered to a new profile go by it too, so the sums shown may shift once after the update. Money in the own currency of a wallet still follows the rate when it is shown in the base currency.
 - Operations: "Delete all" saves a copy of the ledger first, and deletes nothing when it cannot. The copy is under Settings, Data. Only the other devices made one before.
 - Sync: an entry saved at the very moment "Cancel" stopped the first load of a ledger is no longer lost: it waits and goes into the ledger that is put back. The same while a group is being entered.
 - Transfers are shown without their internal number, in the journal and in the title of the edit form.

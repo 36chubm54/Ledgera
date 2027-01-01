@@ -737,9 +737,10 @@ mod tests {
             series_for(&rows, 11).points.is_empty(),
             "wallet rate is missing"
         );
-        assert!(
-            series_for(&rows, 12).points.is_empty(),
-            "record rate is missing"
+        assert_eq!(
+            series_for(&rows, 12).points.last().unwrap().1,
+            10_100,
+            "a record counts at the rate of its operation"
         );
         remove_test_db(&db_path);
     }

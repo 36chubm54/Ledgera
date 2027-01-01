@@ -29,7 +29,8 @@ pub struct WalletOffer {
     /// In minor units of the wallet's currency, below zero too; `None` when a
     /// rate to count it is missing.
     pub balance: Option<i64>,
-    /// Operations in other currencies were counted at the current rates.
+    /// Operations in other currencies were turned into the wallet's one at its current rate. A
+    /// wallet in the base currency has them at their own rates, which is exact.
     pub approximate: bool,
 }
 
@@ -63,16 +64,19 @@ pub struct CarryOver {
 pub fn wallet_offers(db_path: &str) -> StorageResult<Vec<WalletOffer>> {
     let wallets = wallet_list_rows(db_path)?;
     let conn = open_ledger(db_path).map_err(sqlite_err)?;
+    let base = crate::currency::base_currency_code_in_tx(&conn)?;
     wallets
         .into_iter()
         .filter(|wallet| wallet.is_active)
         .map(|wallet| {
-            let approximate = conn
+            let foreign = !wallet.currency.trim().eq_ignore_ascii_case(base.trim());
+            let approximate = foreign
+                && conn
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM records
                      WHERE wallet_id = ?1 AND UPPER(TRIM(currency)) <> UPPER(TRIM(?2)))",
                     (wallet.id, &wallet.currency),
-                    |row| row.get(0),
+                    |row| row.get::<_, bool>(0),
                 )
                 .map_err(sqlite_err)?;
             Ok(WalletOffer {
@@ -417,20 +421,28 @@ mod tests {
             .iter()
             .map(|offer| (offer.wallet.name.as_str(), offer.balance, offer.approximate))
             .collect();
-        // Ten dollars at the rate of today, not of the operation.
+        // Ten dollars at the rate of the operation, not of today.
         assert_eq!(
             shown,
             [
-                ("Cash", Some(630_000), true),
+                ("Cash", Some(580_000), false),
                 ("Card", Some(4_000), false),
                 ("Debt", Some(-500), false)
             ]
         );
+        // Tenge in the dollar wallet are turned into dollars, which needs the rate.
+        old.sql(
+            "INSERT INTO records (type, date, wallet_id, amount_original, amount_original_minor,
+                currency, rate_at_operation, amount_base, amount_base_minor, category)
+             VALUES ('income', '2026-02-01', 2, 1000, 100000, 'KZT', 1, 1000, 100000, 'Any')",
+        );
+        let card = &wallet_offers(&old.0).unwrap()[1];
+        assert_eq!((card.balance, card.approximate), (Some(4_200), true));
         old.sql("DELETE FROM currency_rates; UPDATE wallets SET is_active = 0 WHERE id = 3");
         let offers = wallet_offers(&old.0).unwrap();
         assert_eq!(offers.len(), 2);
-        assert_eq!(offers[0].balance, None);
-        assert_eq!(offers[1].balance, Some(4_000));
+        assert_eq!(offers[0].balance, Some(580_000));
+        assert_eq!(offers[1].balance, None);
     }
 
     #[test]

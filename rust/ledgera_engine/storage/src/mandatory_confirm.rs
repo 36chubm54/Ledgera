@@ -1056,7 +1056,13 @@ fn plan_payment(
     if !priced {
         return Ok(MandatoryConfirmState::NoRate);
     }
-    Ok(match wallet.pay(conn, amount, &template.currency) {
+    // As the balance will count the record once it is written.
+    let (cost, currency) = if template.currency.trim().eq_ignore_ascii_case(&wallet.currency) {
+        (amount, template.currency.clone())
+    } else {
+        (template.amount_base, base_currency_code_in_tx(conn)?)
+    };
+    Ok(match wallet.pay(conn, cost, &currency) {
         PlannedPayment::Fits(balance_after) => {
             row.balance_after = balance_after;
             MandatoryConfirmState::Ready

@@ -1294,7 +1294,7 @@ fn foreign_debt_records_use_the_rate_of_their_date() {
 #[test]
 fn debt_funds_are_checked_in_the_wallet_currency() {
     let db_path = foreign_debt_db("foreign_debt_funds");
-    // 100 USD are 52 000 KZT at the current rate.
+    // 100 USD are 52 000 KZT at the current rate; on the day of the debts a dollar was 500.
     let refused = |request: DebtCreatePayload, wallet: &str| {
         assert_eq!(
             debt_create(&db_path, &request).expect_err("too much"),
@@ -1303,7 +1303,7 @@ fn debt_funds_are_checked_in_the_wallet_currency() {
     };
     refused(foreign_debt_request("loan", 4, "100.01", "USD"), "Dollars");
     refused(foreign_debt_request("loan", 4, "52010", "KZT"), "Dollars");
-    refused(foreign_debt_request("loan", 1, "2", "USD"), "Main Wallet");
+    refused(foreign_debt_request("loan", 1, "2.01", "USD"), "Main Wallet");
     assert!(record_amounts(&db_path).is_empty());
 
     // 200 KZT leave a dollar wallet 99.62 USD, not -100 as the raw numbers would say.

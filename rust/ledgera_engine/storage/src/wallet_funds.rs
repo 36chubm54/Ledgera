@@ -9,16 +9,16 @@
 //! refusal rolls the whole write back). Deleting is only warned about ([`planned_overdrafts`]).
 
 use crate::currency::{base_currency_code_in_tx, resolve_currency_rate_in_tx};
-use crate::wallets::wallet_native_balance_minor_in_tx;
+use crate::wallets::{wallet_money_columns, wallet_native_balance_minor_in_tx};
 use crate::{
-    StorageResult, WalletOverdraft, current_local_date, signed_minor_amount_expr, sqlite_err,
-    ymd_text,
+    StorageResult, WalletOverdraft, current_local_date, sqlite_err, ymd_text,
 };
 use ledgera_engine_core::convert_minor_units_by_rate_ratio;
 use rusqlite::{Connection, OptionalExtension, Params};
 use std::collections::BTreeMap;
 
-/// What some records add to each wallet, by the currency of the records.
+/// What some records add to each wallet, by currency: the wallet's own one, and the base
+/// currency for the records in any other ([`wallet_money_columns`]).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct WalletMoney(BTreeMap<i64, BTreeMap<String, i64>>);
 
@@ -34,12 +34,14 @@ impl WalletMoney {
         condition: &str,
         params: impl Params,
     ) -> StorageResult<Self> {
-        let signed_expr = signed_minor_amount_expr("amount_original", "type");
+        let base = base_currency_code_in_tx(conn)?;
+        let (currency_column, minor_column) = wallet_money_columns();
         let mut stmt = conn
             .prepare(&format!(
-                "SELECT wallet_id, UPPER(TRIM(currency)), SUM({signed_expr}) FROM records
+                "SELECT wallet_id, {currency_column} AS counted_in, SUM({minor_column})
+                 FROM records
                  WHERE {condition}
-                 GROUP BY wallet_id, UPPER(TRIM(currency))"
+                 GROUP BY wallet_id, counted_in"
             ))
             .map_err(sqlite_err)?;
         let rows = stmt
@@ -49,8 +51,8 @@ impl WalletMoney {
             .map_err(sqlite_err)?;
         let mut money = Self::none();
         for row in rows {
-            let (wallet_id, currency, minor) = row.map_err(sqlite_err)?;
-            money.add(wallet_id, currency, minor);
+            let (wallet_id, currency, minor): (_, Option<String>, _) = row.map_err(sqlite_err)?;
+            money.add(wallet_id, currency.unwrap_or_else(|| base.clone()), minor);
         }
         Ok(money)
     }
@@ -288,9 +290,8 @@ impl WalletFunds {
     }
 }
 
-/// An amount in the wallet's currency at today's rates, the way the wallet's
-/// balance counts a record in another currency.
-fn amount_in_wallet_currency(
+/// An amount in the wallet's currency at today's rates.
+pub(crate) fn amount_in_wallet_currency(
     conn: &Connection,
     amount_minor: i64,
     currency: &str,
@@ -638,6 +639,95 @@ mod tests {
                 balance_after_minor: -5_000,
             }]
         );
+    }
+
+    #[test]
+    fn a_record_in_another_currency_stays_at_the_rate_of_its_operation() {
+        let ledger = Ledger::new();
+        let rate = |rate: &str, date: &str| {
+            let payload = crate::CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: rate.to_owned(),
+                effective_date: date.to_owned(),
+                source: "test".to_owned(),
+            };
+            crate::upsert_currency_rate(&ledger.path, &payload).unwrap();
+        };
+        // 0.10 USD at 450 takes 45 out of the 100 of the purse.
+        let spent = create_standalone_record(
+            &ledger.path,
+            &StandaloneRecordCreatePayload {
+                record_type: "expense".to_owned(),
+                date: DAY.to_owned(),
+                wallet_id: ledger.purse,
+                amount_original: "0.10".to_owned(),
+                currency: "USD".to_owned(),
+                rate_at_operation: "450".to_owned(),
+                amount_base: "45".to_owned(),
+                category: "Test".to_owned(),
+                note: String::new(),
+                tags: vec![],
+            },
+        )
+        .unwrap()
+        .id;
+        let shown = || {
+            let rows = crate::wallet_current_balance_rows(&ledger.path).unwrap();
+            let row = rows.into_iter().find(|row| row.wallet_id == ledger.purse).unwrap();
+            assert!(row.missing_rates.is_empty());
+            let series =
+                crate::wallet_current_balance_series(&ledger.path, current_local_date(), 30)
+                    .unwrap();
+            let series = series.iter().find(|row| row.wallet_id == ledger.purse).unwrap();
+            assert_eq!(series.points.last().unwrap().1, row.balance);
+            row.balance
+        };
+        // Without any rate, then at two others.
+        assert_eq!((shown(), ledger.state().0), (5_500, 5_500));
+        for (value, date) in [("500", "2026-01-06"), ("900", "2026-01-07")] {
+            rate(value, date);
+            assert_eq!((shown(), ledger.state().0), (5_500, 5_500));
+        }
+
+        // The funds check goes by the same balance, and deleting gives back what was taken.
+        assert!(ledger.record("expense", "55.01").is_err());
+        let income = ledger.record("income", "10").unwrap();
+        ledger.record("expense", "65").unwrap();
+        assert_eq!(ledger.state().0, 0);
+        let after = |ids: &[i64]| overdrafts_after_delete(&ledger.path, ids, &[]).unwrap();
+        assert_eq!(after(&[income])[0].balance_after_minor, -1_000);
+        assert!(after(&[income, spent]).is_empty());
+    }
+
+    #[test]
+    fn a_wallet_in_another_currency_follows_the_rate_with_its_own_money_only() {
+        let ledger = Ledger::new();
+        ledger.sql(
+            "UPDATE wallets SET currency = 'USD', initial_balance = 1, initial_balance_minor = 100
+             WHERE name = 'Purse'",
+        );
+        let rate = |rate: &str, date: &str| {
+            let payload = crate::CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: rate.to_owned(),
+                effective_date: date.to_owned(),
+                source: "test".to_owned(),
+            };
+            crate::upsert_currency_rate(&ledger.path, &payload).unwrap();
+        };
+        rate("500", "2026-01-01");
+        ledger.record("income", "1000").unwrap();
+        let shown = || {
+            let rows = crate::wallet_current_balance_rows(&ledger.path).unwrap();
+            let row = rows.into_iter().find(|row| row.wallet_id == ledger.purse).unwrap();
+            (row.balance, row.own_balance.unwrap().1)
+        };
+        // A dollar and a thousand tenge.
+        assert_eq!(shown(), (150_000, 300));
+        rate("250", "2026-01-02");
+        assert_eq!(shown(), (125_000, 500));
     }
 
     #[test]
