@@ -713,6 +713,9 @@ impl SyncEngine {
         conn.busy_timeout(std::time::Duration::from_secs(10))
             .map_err(sql_err)?;
         conn.set_prepared_statement_cache_capacity(STATEMENTS);
+        // As in the storage: a write that starts by reading takes the write lock
+        // first, or it fails at once when another thread is writing.
+        conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(sql_err)?;
         let mut decisions_are_new = false;

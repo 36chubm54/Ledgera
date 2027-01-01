@@ -2094,3 +2094,39 @@ fn the_mark_of_a_goal_follows_the_main_wallet_set_aside() {
         );
     }
 }
+
+#[test]
+fn sync_starts_while_the_ledger_is_being_written() {
+    let path = temp_dir("open-race").join("ledger.db").to_string_lossy().into_owned();
+    initialize_database(&path).unwrap();
+    SyncEngine::open(&path).unwrap();
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    let writer = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            let mut conn = Connection::open(&path).unwrap();
+            conn.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
+            let pause = std::time::Duration::from_millis(15);
+            let mut number = 0;
+            while stopped.recv_timeout(pause) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                let tx = conn
+                    .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                    .unwrap();
+                tx.execute(
+                    "INSERT INTO tags (name, color) VALUES (?1, '#112233')",
+                    [format!("tag {number}")],
+                )
+                .unwrap();
+                tx.commit().unwrap();
+                number += 1;
+            }
+        })
+    };
+    let failed: Vec<String> = (0..40)
+        .filter_map(|_| SyncEngine::open(&path).err())
+        .map(|error| error.to_string())
+        .collect();
+    stop.send(()).unwrap();
+    writer.join().unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
+}

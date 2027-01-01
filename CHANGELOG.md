@@ -216,6 +216,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync between devices no longer fails to start, with "Sync failed" until the next launch, when the ledger is being written at the same moment. It happened as the app opened, mostly on a slow device.
 - Sync: an operation whose tag or debt was deleted on this device no longer stays "not applied yet" forever. It comes without the tag or the debt, and both devices show the same.
 - Sync: "Restore mine" on one line of a transfer brings the whole transfer back, with both its operations and the commission. Before, the transfer and its operations could show different sums.
 - Sync: after "Merge" a goal that counted the main wallet goes on counting the wallet with its money, not the main wallet of the other ledger.
