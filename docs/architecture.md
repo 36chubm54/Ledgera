@@ -244,7 +244,7 @@ Current contract:
 Automatic refresh compatibility:
 
 - `refresh_backend` accepts `python`, `rust`, and `shadow`; Python remains the default until the parity gate is complete, and `LEDGERA_FORCE_PYTHON_FALLBACK=1` always wins
-- Rust stores provider observations in `currency_rate_snapshots` and refresh diagnostics in `currency_refresh_runs`; the manual `currency_rates` table remains authoritative for the same effective date
+- Rust stores provider observations in `currency_rate_snapshots` and refresh diagnostics in `currency_refresh_runs`; the manual `currency_rates` table remains authoritative for the same effective date, and the rate with the newer date wins otherwise
 - UniFFI exposes refresh requests/results/status, provider statuses, and snapshots without changing the existing manual rate CRUD methods
 - a Kotlin `CurrencyRefreshCoordinator` owns cancellation and serializes automatic/manual refresh calls; it is intentionally independent from the existing manual rate editor
 - old databases and legacy JSON cache values remain usable because historical operation rates are never recalculated and snapshot storage is additive

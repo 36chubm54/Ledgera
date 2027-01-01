@@ -216,6 +216,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Currencies: of a rate entered by hand and a fetched one, the one with the newer date counts; on the same date the one entered by hand. One old rate entered by hand used to replace every later fetched rate of its currency, in new operations, payments and balances. Amounts already stored do not change.
 - Ledgera could crash as it starts, most often on the first start: two threads called the engine for the first time at the same moment, and one passed it a wrong address. The first call now happens alone.
 - Sync: a second mass deletion by another device within ten minutes of the first makes a copy of the ledger too when anything was added or changed in between. Those entries were in no copy.
 - Sync: after the other device cancels its first load, this one no longer says that it is not in the group any more.

@@ -404,6 +404,29 @@ pub(crate) fn wallet_currency_in_tx(tx: &rusqlite::Transaction<'_>, wallet_id: i
     .map_err(sqlite_err)
 }
 
+/// Of the rate entered by hand and the one a provider gave, each with its date, the newer one
+/// counts; on the same date the one entered by hand.
+fn newer_rate(manual: Option<DatedRate>, provided: Option<DatedRate>) -> Option<DatedRate> {
+    match (manual, provided) {
+        (Some(manual), Some(provided)) if provided.date > manual.date => Some(provided),
+        (manual, provided) => manual.or(provided),
+    }
+}
+
+struct DatedRate {
+    date: String,
+    text: String,
+}
+
+impl DatedRate {
+    fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            date: row.get(0)?,
+            text: row.get(1)?,
+        })
+    }
+}
+
 pub(crate) fn resolve_currency_rate_in_tx(
     tx: &rusqlite::Connection,
     base_currency: &str,
@@ -415,19 +438,16 @@ pub(crate) fn resolve_currency_rate_in_tx(
     }
     let manual_rate = tx
         .query_row(
-            "SELECT rate_text
+            "SELECT effective_date, rate_text
              FROM currency_rates
              WHERE base_currency = ?1 AND currency = ?2 AND effective_date <= ?3
              ORDER BY effective_date DESC, id DESC
              LIMIT 1",
             (base_currency, currency, date),
-            |row| row.get::<_, String>(0),
+            DatedRate::read,
         )
         .optional()
         .map_err(sqlite_err)?;
-    if let Some(rate_text) = manual_rate {
-        return normalize_currency_rate_text(&rate_text);
-    }
     let has_snapshots = tx
         .query_row(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'currency_rate_snapshots'",
@@ -437,22 +457,23 @@ pub(crate) fn resolve_currency_rate_in_tx(
         .optional()
         .map_err(sqlite_err)?
         .is_some();
-    if has_snapshots {
-        let snapshot_rate = tx
-            .query_row(
-                "SELECT rate_text
+    let snapshot_rate = if has_snapshots {
+        tx.query_row(
+                "SELECT effective_date, rate_text
                  FROM currency_rate_snapshots
                  WHERE base_currency = ?1 AND currency = ?2 AND effective_date <= ?3 AND status = 'success'
                  ORDER BY effective_date DESC, fetched_at DESC, id DESC
                  LIMIT 1",
                 (base_currency, currency, date),
-                |row| row.get::<_, String>(0),
+                DatedRate::read,
             )
             .optional()
-            .map_err(sqlite_err)?;
-        if let Some(rate_text) = snapshot_rate {
-            return normalize_currency_rate_text(&rate_text);
-        }
+            .map_err(sqlite_err)?
+    } else {
+        None
+    };
+    if let Some(rate) = newer_rate(manual_rate, snapshot_rate) {
+        return normalize_currency_rate_text(&rate.text);
     }
     Err(format!("No currency rate for {currency} on {date}"))
 }
@@ -471,7 +492,7 @@ fn current_rate_from_text(text: &str) -> StorageResult<f64> {
     Ok(rate)
 }
 
-/// Returns the latest configured rate for each currency from the SQLite rate table.
+/// Returns the latest rate of each currency, entered by hand or given by a provider.
 /// The base currency is always present with a rate of one.
 pub fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f64>> {
     let base = base_currency_code(db_path)?.to_uppercase();
@@ -479,15 +500,14 @@ pub fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f6
     let current_date = format!("{year:04}-{month:02}-{day:02}");
     let conn = open_sqlite_connection(db_path)?;
     ensure_currency_refresh_schema(&conn)?;
-    let mut rates = HashMap::new();
-    rates.insert(base.clone(), 1.0);
+    let mut manual = HashMap::new();
     for row in currency_rate_rows(db_path)? {
         if row.base_currency.eq_ignore_ascii_case(&base) && row.effective_date <= current_date {
             let rate = current_rate_from_text(&row.rate_text)
                 .map_err(|error| format!("Invalid stored currency rate: {error}"))?;
-            rates
+            manual
                 .entry(row.currency.trim().to_uppercase())
-                .or_insert(rate);
+                .or_insert((row.effective_date, rate));
         }
     }
     let mut stmt = conn
@@ -495,7 +515,7 @@ pub fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f6
             // Only the newest snapshot of each currency can win, and every rate refresh adds a
             // row per currency, so rank inside each currency (the lookup index already orders
             // them) instead of handing the whole history over.
-            "SELECT currency, rate_text
+            "SELECT currency, effective_date, rate_text
          FROM (
              SELECT currency, rate_text, effective_date, fetched_at, id,
                     ROW_NUMBER() OVER (
@@ -512,18 +532,31 @@ pub fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f6
     let snapshots = stmt
         .query_map(
             rusqlite::params![base.as_str(), current_date.as_str()],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
         )
         .map_err(sqlite_err)?;
+    let mut rates = HashMap::from([(base, 1.0)]);
     for snapshot in snapshots {
-        let (currency, rate_text) = snapshot.map_err(sqlite_err)?;
+        let (currency, date, rate_text) = snapshot.map_err(sqlite_err)?;
         let currency = currency.trim().to_uppercase();
-        if rates.contains_key(&currency) {
+        // The same rule as `newer_rate`: on one date the rate entered by hand counts.
+        if rates.contains_key(&currency)
+            || manual.get(&currency).is_some_and(|(entered, _)| *entered >= date)
+        {
             continue;
         }
         let rate = current_rate_from_text(&rate_text)
             .map_err(|error| format!("Invalid stored currency snapshot rate: {error}"))?;
         rates.insert(currency, rate);
+    }
+    for (currency, (_, rate)) in manual {
+        rates.entry(currency).or_insert(rate);
     }
     Ok(rates)
 }
@@ -705,6 +738,48 @@ mod tests {
             series_for(&rows, 12).points.is_empty(),
             "record rate is missing"
         );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn a_newer_rate_of_a_provider_counts_over_an_older_one_entered_by_hand() {
+        let path = crate::test_support::temp_test_path("rate_by_date", "db");
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        let enter = |rate: &str, date: &str| {
+            let payload = CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: rate.to_owned(),
+                effective_date: date.to_owned(),
+                source: "manual".to_owned(),
+            };
+            upsert_currency_rate(&db_path, &payload).unwrap();
+        };
+        let conn = Connection::open(&db_path).unwrap();
+        let on = |date: &str| {
+            let text = resolve_currency_rate_in_tx(&conn, "KZT", "USD", date).unwrap();
+            text.parse::<f64>().unwrap()
+        };
+        let now = || current_currency_rates(&db_path).unwrap()["USD"];
+        enter("400", "2026-01-10");
+        assert_eq!((on("2026-02-01"), now()), (400.0, 400.0));
+
+        crate::currency_refresh::ensure_currency_refresh_schema(&conn).unwrap();
+        for (rate, date) in [("390", "2026-01-05"), ("456.76", "2026-02-01")] {
+            conn.execute(
+                "INSERT INTO currency_rate_snapshots
+                 (refresh_id, provider, base_currency, currency, rate, rate_text, effective_date, fetched_at, status)
+                 VALUES (?2, 'test', 'KZT', 'USD', CAST(?1 AS REAL), ?1, ?2, ?2, 'success')",
+                [rate, date],
+            )
+            .unwrap();
+        }
+        assert_eq!(on("2026-01-07"), 390.0, "before the one entered by hand");
+        assert_eq!(on("2026-01-31"), 400.0, "the provider's newer one was not there yet");
+        assert_eq!((on("2026-02-01"), now()), (456.76, 456.76));
+        enter("470", "2026-02-01");
+        assert_eq!((on("2026-02-01"), now()), (470.0, 470.0), "entered for the same date");
         remove_test_db(&db_path);
     }
 
