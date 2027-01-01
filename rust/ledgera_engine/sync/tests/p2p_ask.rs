@@ -302,8 +302,9 @@ fn a_device_left_behind_gets_only_the_key() {
 /// Entering the group fails after the old entries were cleared, as on a full disk.
 #[test]
 fn entries_stay_when_replacing_them_fails_half_way() {
-    for want in [Want::Take, Want::Give] {
-        let (mine, theirs) = (ledger("half-way-a"), ledger("half-way-b"));
+    // A folder for each turn: Windows does not delete one whose files are open.
+    for (want, name) in [(Want::Take, "half-way-take"), (Want::Give, "half-way-give")] {
+        let (mine, theirs) = (ledger(&format!("{name}-a")), ledger(&format!("{name}-b")));
         add_record(&mine, "Mine");
         add_record(&theirs, "Theirs");
         let (a, b) = (service(&mine, "Laptop"), service(&theirs, "Phone"));
