@@ -1895,6 +1895,7 @@ private fun SyncStatusDto.toModel() = SyncStatus(
     fingerprint = fingerprint,
     autoSync = autoSync,
     syncing = syncing,
+    syncingLeft = syncingLeft,
     lastSyncSeconds = lastSyncS,
     pendingChanges = pendingChanges,
     pendingClockAhead = pendingClockAhead,

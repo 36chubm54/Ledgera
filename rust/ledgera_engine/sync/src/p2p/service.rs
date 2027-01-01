@@ -19,7 +19,7 @@
 use ledgera_engine_storage::{LedgerBefore, forget_ledger_before};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU16, AtomicU64, AtomicUsize, Ordering};
@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 use crate::group::{Entered, Entry, Group, Held, OtherLedger};
 use crate::intake::{self, Page, Permit};
 use crate::relay::recovery::SavedLedger;
+use crate::error::needs_newer_build;
 use crate::{ErrorCode, SyncError};
 
 mod asking;
@@ -43,6 +44,7 @@ use super::discovery::{Announcement, Describe, Discovery, MULTICAST_PORT, OnPeer
 use super::engine::{Load, SyncEngine, TableCounts, stamp_device};
 use super::http;
 use super::loading::{self, Loading};
+use super::schema::{PAYLOAD_VERSION, said_to_read};
 use super::tls::{self, Identity};
 use super::transport::{
     self, DEFAULT_PORT, DbLock, MAX_CLOCK_SKEW_S, PAGE_LIMIT, PROTOCOL_VERSION, PeerClient,
@@ -165,6 +167,8 @@ pub struct P2pStatus {
     pub auto_sync: bool,
     /// An exchange with a peer is running right now.
     pub syncing: bool,
+    /// Changes a peer still has for this device in that exchange; 0 = unknown.
+    pub syncing_left: u64,
     /// Unix time (s) of the last exchange that succeeded; 0 = none yet.
     pub last_sync_s: i64,
     /// Received changes not applied yet (they wait in `sync_pending`).
@@ -413,6 +417,9 @@ struct Shared {
     backoff: Mutex<HashMap<String, (usize, Instant)>>,
     /// Exchanges running now.
     active: AtomicUsize,
+    /// Devices an exchange runs with that have answered: a long one says
+    /// nothing else of them until it ends (see `Shared::reach`).
+    talking: Mutex<HashSet<String>>,
     last_sync_s: AtomicI64,
     /// Background exchanges started (for tests).
     exchanges: AtomicU64,
@@ -550,6 +557,13 @@ impl Shared {
     /// This ledger's base currency, read fresh (a restored backup may change it).
     fn base_currency(&self) -> Option<String> {
         self.read(SyncEngine::base_currency).ok().flatten()
+    }
+
+    /// The answer to a device that is to take this ledger and reads payloads
+    /// up to `reads` only; `None` when it can have all of it.
+    fn too_new_for(&self, reads: i64) -> Option<Value> {
+        let needs = self.read(SyncEngine::needs_version).unwrap_or(1);
+        (needs > reads).then(|| needs_newer_build(needs))
     }
 
     fn remember_nonce(&self, nonce: &str) -> bool {
@@ -697,6 +711,7 @@ impl Shared {
                         "salt": crypto::b64e(&window.salt),
                         "base_currency": self.base_currency(),
                         "group": self.keys().map(|keys| keys.group_hint()),
+                        "reads": PAYLOAD_VERSION,
                     }),
                 ),
                 None => (404, pairing_closed().body()),
@@ -1085,7 +1100,7 @@ impl Shared {
         let answered = lock(&self.outbound)
             .get(device_id)
             .is_some_and(|(at, ok)| *ok && at.elapsed() < INBOUND_WINDOW);
-        if heard || answered {
+        if heard || answered || lock(&self.talking).contains(device_id) {
             return Reach::Direct;
         }
         let came = lock(&self.inbound)
@@ -1126,6 +1141,9 @@ impl Shared {
                     .because("this ledger needs a newer Ledgera: update it on both devices")
                     .body(),
             );
+        }
+        if let Some(refusal) = self.too_new_for(said_to_read(body.get("reads"))) {
+            return (409, refusal);
         }
         // A ledger in another base currency cannot join: its amounts would be
         // read in this one. Refused before the guess spends an attempt.
@@ -1476,6 +1494,7 @@ impl Shared {
         self.active.fetch_add(1, Ordering::SeqCst);
         let result = self.exchange(device_id, address, name, exchange);
         self.active.fetch_sub(1, Ordering::SeqCst);
+        lock(&self.talking).remove(device_id);
         if result.is_ok() {
             self.last_sync_s.store(transport::now_s(), Ordering::SeqCst);
         }
@@ -1539,6 +1558,7 @@ impl Shared {
             return Err(own_address());
         }
         expected?;
+        lock(&self.talking).insert(device_id.to_owned());
         let track = self.loading.track(exchange == Exchange::Manual);
         let pulled = transport::pull_counted(
             &engine,
@@ -1625,6 +1645,15 @@ fn peer_busy() -> SyncError {
     ErrorCode::PeerBusy.because("an exchange with this device is already running")
 }
 /// Sent with a 401 when the signature is valid but the device clocks differ.
+/// The other device is to take the ledger of this one, which needs `needs`.
+fn check_peer_reads(reads: i64, needs: i64) -> P2pResult<()> {
+    if reads < needs {
+        return Err(ErrorCode::PeerOutdated
+            .because("the other device runs an older Ledgera: update it there"));
+    }
+    Ok(())
+}
+
 fn clock_skew() -> SyncError {
     ErrorCode::ClockSkew.because(
         "device clocks differ by more than 5 minutes; set the correct time on both devices",
@@ -1707,6 +1736,7 @@ impl P2pService {
             seen_heads: Mutex::new(HashMap::new()),
             backoff: Mutex::new(HashMap::new()),
             active: AtomicUsize::new(0),
+            talking: Mutex::new(HashSet::new()),
             last_sync_s: AtomicI64::new(0),
             exchanges: AtomicU64::new(0),
             sync_lock: Mutex::new(()),
@@ -1840,6 +1870,7 @@ impl P2pService {
             base_currency: self.shared.base_currency(),
             auto_sync: self.shared.auto.load(Ordering::SeqCst),
             syncing: self.shared.active.load(Ordering::SeqCst) > 0,
+            syncing_left: self.shared.loading.left(),
             last_sync_s: self.shared.last_sync_s.load(Ordering::SeqCst),
             pending_changes: u64::try_from(pending).unwrap_or(0),
             pending_clock_ahead: u64::try_from(clock_ahead).unwrap_or(0),
@@ -1983,6 +2014,10 @@ impl P2pService {
         let opening = opening?;
         if let Some(hint) = &opening.group {
             self.shared.group.check_hint(hint)?;
+        }
+        // Its own entries go to the host, unless the group's replace them.
+        if !replace && let Some(reads) = opening.reads {
+            check_peer_reads(reads, self.shared.read(SyncEngine::needs_version)?)?;
         }
         let local_base = self.shared.base_currency();
         let adopt = self.shared.group.check_base(
@@ -2426,6 +2461,10 @@ impl HostLink {
 
     pub fn ledger_number(&self) -> String {
         self.0.group.ledger()
+    }
+
+    pub(crate) fn too_new_for(&self, reads: i64) -> Option<Value> {
+        self.0.too_new_for(reads)
     }
 
     /// The code of this device's open local-network pairing window: a device

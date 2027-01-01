@@ -474,6 +474,7 @@ class SyncViewModelTest {
     @Test
     fun syncProgressTextShowsSyncingOrMinutesSinceTheLastExchange() {
         assertEquals("Syncing…", syncProgressText(syncing = true, lastSyncSeconds = 100, nowSeconds = 1_000))
+        assertEquals("Syncing… Changes left: 1200", syncProgressText(syncing = true, lastSyncSeconds = 100, nowSeconds = 1_000, left = 1200))
         assertEquals("Not synced yet", syncProgressText(syncing = false, lastSyncSeconds = 0, nowSeconds = 1_000))
         assertEquals("Synced just now", syncProgressText(syncing = false, lastSyncSeconds = 970, nowSeconds = 1_000))
         assertEquals("Synced 5 min ago", syncProgressText(syncing = false, lastSyncSeconds = 700, nowSeconds = 1_000))

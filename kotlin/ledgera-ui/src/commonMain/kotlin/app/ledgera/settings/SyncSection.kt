@@ -154,7 +154,7 @@ fun SyncSection(viewModel: SyncViewModel) {
                     SwitchLine(state.autoSync, viewModel::setAutoSync, enabled = !state.busy) {
                         LText("Sync automatically", style = MaterialTheme.typography.bodyMedium)
                         LText(
-                            syncProgressText(status.syncing, status.lastSyncSeconds, currentEpochSeconds()),
+                            syncProgressText(status.syncing, status.lastSyncSeconds, currentEpochSeconds(), status.syncingLeft),
                             style = MaterialTheme.typography.bodySmall,
                             color = Ledgera.colors.muted,
                         )
@@ -213,7 +213,7 @@ fun SyncSection(viewModel: SyncViewModel) {
                 )
                 TextButton(onClick = viewModel::dismissJoinedFingerprint) { LText("Fingerprints match") }
             }
-            (state.error ?: status?.lastError?.takeUnless { state.keyLost }?.let(::syncErrorText))?.let {
+            (state.error ?: status?.lastError?.takeUnless { state.keyLost || state.unfinished != null && state.needsUpdate != null }?.let(::syncErrorText))?.let {
                 LErrorText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
 
@@ -346,9 +346,11 @@ internal fun progressButtonColors(working: Boolean) = if (working) {
 
 @Composable
 private fun UnfinishedLoadRow(load: UnfinishedLoad, state: SyncUiState, onRetry: () -> Unit, onCancel: () -> Unit) {
+    val needsUpdate = state.needsUpdate
     // On its way again: the button says how far it is.
     if (state.loading == null) LText(
         when {
+            needsUpdate != null -> syncErrorText(needsUpdate)
             load.stopped -> "The ledger of ${load.name} has not arrived: its loading was cancelled."
             load.gives -> "Your ledger has not reached ${load.name}: the connection broke. Keep both devices on."
             else -> "The ledger of ${load.name} has not arrived: the connection broke. Keep both devices on."
@@ -679,9 +681,9 @@ internal fun JoinSyncGroupDialog(
 
 private const val PAIRING_CODE_LENGTH = 10
 
-/** "Syncing…", "Synced just now", "Synced 5 min ago" or "Not synced yet". */
-internal fun syncProgressText(syncing: Boolean, lastSyncSeconds: Long, nowSeconds: Long): String {
-    if (syncing) return "Syncing…"
+/** "Syncing…", with what is left of a long exchange, "Synced just now", "Synced 5 min ago" or "Not synced yet". */
+internal fun syncProgressText(syncing: Boolean, lastSyncSeconds: Long, nowSeconds: Long, left: Long = 0): String {
+    if (syncing) return if (left > 0) "Syncing… Changes left: $left" else "Syncing…"
     if (lastSyncSeconds <= 0) return "Not synced yet"
     val minutes = (nowSeconds - lastSyncSeconds).coerceAtLeast(0) / 60
     return if (minutes < 1) "Synced just now" else "Synced $minutes min ago"

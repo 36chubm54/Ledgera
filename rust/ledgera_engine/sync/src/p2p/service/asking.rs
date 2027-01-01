@@ -14,9 +14,10 @@ use std::time::{Duration, Instant};
 
 use super::super::ask::{self, Asked, Party, Phase, Side, Want};
 use super::super::http;
+use super::super::schema::{PAYLOAD_VERSION, said_to_read};
 use super::super::transport::{PairAnswer, PeerClient, text_list};
 use super::super::{P2pResult, SyncEngine, crypto, tls};
-use super::{Exchange, JoinResult, P2pService, Shared, lock, own_address};
+use super::{Exchange, JoinResult, P2pService, Shared, check_peer_reads, lock, own_address};
 use crate::group::Entry;
 use crate::{ErrorCode, SyncError};
 
@@ -113,6 +114,8 @@ impl Shared {
                 Vec::new()
             },
             peers: key.is_some() && !self.read(SyncEngine::peers)?.is_empty(),
+            reads: PAYLOAD_VERSION,
+            needs: self.read(SyncEngine::needs_version)?,
         })
     }
 
@@ -136,6 +139,13 @@ impl Shared {
         ip: &str,
     ) -> (u16, Value) {
         let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+        if (request.method.as_str(), request.path()) == ("POST", "/v1/ask")
+            && body.get("want") != Some(&json!(Want::Give))
+            && let Some(refusal) =
+                self.too_new_for(said_to_read(body.get("from").and_then(|from| from.get("reads"))))
+        {
+            return (409, refusal);
+        }
         let done = match (request.method.as_str(), request.path()) {
             ("GET", "/v1/ask") => self.side().map(|side| json!(side)),
             ("POST", "/v1/ask") => self.take_ask(&body, ip),
@@ -369,6 +379,14 @@ impl P2pService {
         }
         if want == Want::Merge && !asking.own.same_currency(&asking.other) {
             return Err(ErrorCode::BaseCurrency.because("the devices use different base currencies"));
+        }
+        // Before the question is on the other screen.
+        if want != Want::Give && asking.other.needs > PAYLOAD_VERSION {
+            return Err(ErrorCode::UpdateApp
+                .because("the other device runs a newer Ledgera: update the app here"));
+        }
+        if want != Want::Take {
+            check_peer_reads(asking.other.reads, asking.own.needs)?;
         }
         let nonce = ask::new_nonce();
         let own_cert = shared.identity.fingerprint();

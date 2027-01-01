@@ -41,6 +41,7 @@ use super::crypto::{self, GroupKeys};
 use super::engine::{Change, Load, SKIP, SyncEngine, TableCounts, Versions, stamp_device};
 use super::http;
 use super::loading::{self, Track};
+use super::schema::PAYLOAD_VERSION;
 use super::tls;
 use crate::group::Held;
 use crate::intake::{self, Delivery, Page, Permit, Place};
@@ -286,6 +287,8 @@ pub struct PairingOpening {
     pub base_currency: Option<String>,
     /// The hint of the host's group, as in its announcements; `None` likewise.
     pub group: Option<String>,
+    /// The payload version the host reads; `None` likewise.
+    pub reads: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -694,6 +697,7 @@ impl PeerClient {
                 .get("group")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            reads: salt_info.get("reads").and_then(Value::as_i64),
         })
     }
 
@@ -722,6 +726,7 @@ impl PeerClient {
             "proof": crypto::pairing_proof_tls(&key, &self.device_id, &host_cert, own_cert),
             // This build understands the number of a ledger.
             "ledgers": true,
+            "reads": PAYLOAD_VERSION,
         });
         if let (Some(base), Some(object)) = (base_currency, request.as_object_mut()) {
             object.insert("base_currency".to_owned(), Value::String(base.to_owned()));
@@ -836,6 +841,9 @@ impl<P: Permit> Delivery for PeerFeed<'_, P> {
         } else {
             self.client.packed_changes(since, PAGE_LIMIT)?
         };
+        if let Some(track) = self.track {
+            track.note_left(page.left.unwrap_or(0));
+        }
         Ok(Page {
             // Both devices hold the same key: a change that does not open is
             // damaged, and the page is refused as a whole.

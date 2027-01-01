@@ -14,7 +14,17 @@ use uuid::Uuid;
 /// only once somebody uses what it does not know:
 ///
 /// * 2: `goal_sources`, the wallets and assets chosen for a goal.
+///
+/// A device that enters a group says it as `reads`, and one that lets it in
+/// refuses when its ledger needs more: a whole ledger would be on its way
+/// before the older build could say so.
 pub const PAYLOAD_VERSION: i64 = 2;
+
+/// What a device said it reads. The builds before the question, 3.0.0-beta.2
+/// with `goal_sources` among them, say nothing and count as the first one.
+pub fn said_to_read(reads: Option<&Value>) -> i64 {
+    reads.and_then(Value::as_i64).unwrap_or(1)
+}
 
 /// Fixed namespace for deterministic (UUIDv5) identities of natural keys.
 pub const NAMESPACE: Uuid = Uuid::from_u128(0x6f1d3a52_6c1e_4f0e_9a51_1a3d0e5b7c21);

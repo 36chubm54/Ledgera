@@ -3554,6 +3554,26 @@ impl SyncEngine {
             .map_err(sql_err)
     }
 
+    /// The payload version a device has to read to take this whole ledger.
+    pub fn needs_version(&self) -> P2pResult<i64> {
+        let mut needs = 1;
+        for child in TABLES.iter().flat_map(|spec| spec.children) {
+            if child.since > needs
+                && self
+                    .conn
+                    .one(
+                        &format!("SELECT EXISTS (SELECT 1 FROM {})", child.table),
+                        [],
+                        |row| row.get(0),
+                    )
+                    .map_err(sql_err)?
+            {
+                needs = child.since;
+            }
+        }
+        Ok(needs)
+    }
+
     /// The ledger's base currency (every synced amount is stored in it);
     /// `None` for a ledger without one recorded.
     pub fn base_currency(&self) -> P2pResult<Option<String>> {

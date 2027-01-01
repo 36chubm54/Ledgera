@@ -36,6 +36,7 @@ use crate::p2p::transport::{
     self, DbLock, PAGE_LIMIT, PUSH_BODY_BUDGET, PUSH_PAGE_LIMIT, WireChange,
 };
 use crate::p2p::loading::Track;
+use crate::p2p::schema::{PAYLOAD_VERSION, said_to_read};
 use crate::p2p::{Change, HostLink, P2pResult, SyncEngine, TableCounts};
 use crate::{ErrorCode, SyncError};
 pub use client::{Account, RelayClient, RelayDevice, SignIn};
@@ -1331,6 +1332,14 @@ impl Shared {
                 .send_message(&message.sender, &json!({ "t": "pair-reject" }).to_string());
             return;
         }
+        // The same for one that could not read all of it.
+        if let Some(refusal) = self.link.too_new_for(said_to_read(body.get("reads"))) {
+            self.old_build_refused.store(true, Ordering::SeqCst);
+            *lock(&self.last_error) = self.standing_notice();
+            let reject = json!({ "t": "pair-reject", "needs": refusal["needs"] });
+            let _ = self.client.send_message(&message.sender, &reject.to_string());
+            return;
+        }
         let secret = json!({
             "key": crypto::b64e(&group_key),
             "base": self.link.base_currency(),
@@ -1624,6 +1633,7 @@ impl RelayService {
             // This build understands the number of a ledger and packed pages.
             "ledgers": true,
             "packed": true,
+            "reads": PAYLOAD_VERSION,
         });
         // The last poll of a service stopped just now would take the answer off the server.
         let polls = std::mem::take(&mut *lock(last_polls()));
@@ -1655,6 +1665,12 @@ impl RelayService {
                     continue;
                 };
                 match body.get("t").and_then(Value::as_str) {
+                    Some("pair-reject")
+                        if body.get("needs").and_then(Value::as_i64) > Some(PAYLOAD_VERSION) =>
+                    {
+                        return Err(ErrorCode::UpdateApp
+                            .because("the other device runs a newer Ledgera: update the app here"));
+                    }
                     Some("pair-reject") => return Err(ErrorCode::WrongCode.because("wrong code")),
                     // Another device of the account may still have its
                     // window open: give it a moment, not the whole minute.

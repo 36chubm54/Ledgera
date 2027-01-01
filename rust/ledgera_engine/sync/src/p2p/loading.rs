@@ -31,6 +31,8 @@ pub(crate) struct Loading {
     /// The load that was on the screen when "Cancel" was pressed, whoever
     /// began it; 0 = none.
     stopped: AtomicU64,
+    /// Changes the other device still has for this one, in any exchange.
+    left: AtomicU64,
     /// Held by the one exchange with the relay that takes a whole ledger, and
     /// by the one that sends it: a second one would do the same again.
     pub taking: Mutex<()>,
@@ -98,6 +100,11 @@ impl Loading {
         });
     }
 
+    /// 0: unknown, or none.
+    pub fn left(&self) -> u64 {
+        self.left.load(Ordering::SeqCst)
+    }
+
     pub fn end(&self, owner: u64) {
         let mut state = self.lock();
         if state.as_ref().is_some_and(|state| state.owner == owner) {
@@ -115,6 +122,10 @@ impl Loading {
 }
 
 impl Track<'_> {
+    pub fn note_left(&self, left: u64) {
+        self.loading.left.store(left, Ordering::SeqCst);
+    }
+
     /// An error once the person has stopped the load.
     pub fn show(&self, percent: Option<u8>) -> P2pResult<()> {
         if self.asked_for && self.loading.cancelled.load(Ordering::SeqCst)
@@ -130,6 +141,7 @@ impl Track<'_> {
 impl Drop for Track<'_> {
     fn drop(&mut self) {
         self.loading.end(self.owner);
+        self.note_left(0);
     }
 }
 
