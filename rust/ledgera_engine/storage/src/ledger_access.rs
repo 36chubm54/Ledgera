@@ -228,6 +228,7 @@ mod tests {
                 if path.is_dir() {
                     folders.push(path);
                 } else if name.ends_with(".rs")
+                    && !name.ends_with("tests.rs")
                     && !["ledger_access.rs", "test_support.rs"].contains(&name.as_str())
                 {
                     seen += 1;

@@ -251,15 +251,8 @@ mod tests {
             ("sync_metadata.rs", "ensure_sync_metadata"),
             ("transfers.rs", "currency_transfer_quote"),
         ];
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut offenders = Vec::new();
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            let file = path.file_name().unwrap().to_string_lossy().into_owned();
-            if path.extension().is_none_or(|ext| ext != "rs") || file == "write_unit.rs" {
-                continue;
-            }
-            let source = std::fs::read_to_string(&path).unwrap();
+        for (file, source) in sources_of_the_crate() {
             let mut function = String::new();
             for (index, line) in source.lines().enumerate() {
                 if line.starts_with("#[cfg(test)]") || line.starts_with("mod tests") {
@@ -330,17 +323,35 @@ mod tests {
         assert!(offenders.is_empty(), "write outside the write unit: {offenders:?}");
     }
 
+    /// (file, text) of everything but files of tests and this module.
+    fn sources_of_the_crate() -> Vec<(String, String)> {
+        let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        let mut sources = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                let file = path.file_name().unwrap().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if file.ends_with(".rs")
+                    && !file.ends_with("tests.rs")
+                    && file != "write_unit.rs"
+                {
+                    sources.push((file, std::fs::read_to_string(&path).unwrap()));
+                }
+            }
+        }
+        assert!(
+            sources.iter().any(|(file, _)| file == "debts.rs"),
+            "modules of a folder are read too"
+        );
+        sources
+    }
+
     /// (file, name, body without line breaks) of every function outside tests and this module.
     fn functions_of_the_crate() -> Vec<(String, String, String)> {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut functions = Vec::new();
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            let file = path.file_name().unwrap().to_string_lossy().into_owned();
-            if path.extension().is_none_or(|ext| ext != "rs") || file == "write_unit.rs" {
-                continue;
-            }
-            let source = std::fs::read_to_string(&path).unwrap();
+        for (file, source) in sources_of_the_crate() {
             let code = source.split("\nmod tests {").next().unwrap();
             let mut current: Option<(String, String, String)> = None;
             for line in code.lines() {

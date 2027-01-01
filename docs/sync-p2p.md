@@ -24,7 +24,7 @@ revision, and the screens reload by it (ADR 0010); `changes_received`
 | Schema (migration 003) | `storage/src/sync_metadata.rs` | `uuid`, HLC `updated_at`, triggers → `sync_outbox` |
 | Clock | `sync/src/p2p/hlc.rs` | hybrid logical clock, merging remote stamps |
 | Tables | `sync/src/p2p/schema.rs` | what syncs, foreign keys, natural keys |
-| Engine | `sync/src/p2p/engine.rs` | `sync_entities` journal, serving and applying changes (LWW) |
+| Engine | `sync/src/p2p/engine.rs`, `engine/` | `sync_entities` journal, serving and applying changes (LWW) |
 | Crypto | `sync/src/p2p/crypto.rs` | group key, XChaCha20-Poly1305, request signing, pairing |
 | Transport | `sync/src/p2p/http.rs`, `transport.rs` | minimal HTTP/1.1 over TCP or TLS, wire format, client |
 | TLS | `sync/src/p2p/tls.rs` | self-signed certificate, fingerprint pinning (rustls, TLS 1.3) |
