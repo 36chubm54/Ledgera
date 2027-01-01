@@ -82,8 +82,9 @@ Current status:
   mandatory templates, add a template to Operations records, confirm
   or skip waiting auto-payments, and run CSV/XLSX previewed replace-import/export through
   Rust/Kotlin UniFFI. An auto-payment in another currency is booked at the
-  rate of its date, and waits while there is none. This intentionally differs
-  from the frozen Python, which books it at the rate saved in the template.
+  rate of its date, and waits while there is none. A payment added from a template
+  by hand counts at the rate of its date too. This intentionally differs
+  from the frozen Python, which books both at the rate saved in the template.
   Editing the amount of a template in another currency changes its original
   amount and counts the base one at the template's own rate. This
   intentionally differs from the frozen Python, which changes only the base

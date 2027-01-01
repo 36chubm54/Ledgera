@@ -295,6 +295,27 @@ pub fn mandatory_template_delete_all(db_path: &str) -> StorageResult<i64> {
     Ok(i64::try_from(deleted).unwrap_or(i64::MAX))
 }
 
+/// Counts a template in another currency at the rate of the payment's date, as a confirmed
+/// auto-payment is: the rate the template was set up with may be years old.
+fn price_at_date_in_tx(
+    tx: &Connection,
+    template: &mut MandatoryExpenseRow,
+    date: &str,
+) -> StorageResult<()> {
+    validate_ymd_date(date)?;
+    let base = base_currency_code_in_tx(tx)?;
+    let currency = template.currency.trim().to_uppercase();
+    if currency == base {
+        return Ok(());
+    }
+    let rate = resolve_currency_rate_in_tx(tx, &base, &currency, date)?;
+    template.amount_base = convert_minor_units_by_rate_ratio(template.amount_original, &rate, "1")?;
+    template.rate_at_operation = rate
+        .parse::<f64>()
+        .map_err(|_| "invalid mandatory rate_at_operation".to_owned())?;
+    Ok(())
+}
+
 pub fn mandatory_add_to_records(
     db_path: &str,
     payload: &MandatoryAddToRecordsPayload,
@@ -303,7 +324,8 @@ pub fn mandatory_add_to_records(
         if payload.template_id <= 0 {
             return Err("Mandatory template id is required".to_owned());
         }
-        let template = mandatory_template_in_tx(tx, payload.template_id)?;
+        let mut template = mandatory_template_in_tx(tx, payload.template_id)?;
+        price_at_date_in_tx(tx, &mut template, payload.date.trim())?;
         insert_mandatory_record_from_template_in_tx(
             tx,
             &template,
@@ -819,6 +841,55 @@ mod tests {
         assert_eq!(recreated.id, 2);
         assert_eq!(mandatory_template_delete_all(&db_path).unwrap(), 2);
         assert!(mandatory_expense_rows(&db_path).unwrap().is_empty());
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn a_payment_added_by_hand_counts_at_the_rate_of_its_date() {
+        let db_path = create_balance_test_db();
+        let rate = |value: &str, date: &str| {
+            upsert_currency_rate(
+                &db_path,
+                &CurrencyRatePayload {
+                    base_currency: "KZT".to_owned(),
+                    currency: "USD".to_owned(),
+                    rate: value.to_owned(),
+                    effective_date: date.to_owned(),
+                    source: "test".to_owned(),
+                },
+            )
+            .unwrap();
+        };
+        Connection::open(&db_path)
+            .unwrap()
+            .execute("UPDATE wallets SET allow_negative = 1", [])
+            .unwrap();
+        rate("400", "2025-01-01");
+        let template = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "USD".to_owned(),
+                category: "Hosting".to_owned(),
+                note: "Site".to_owned(),
+                period: "monthly".to_owned(),
+                date: "2025-01-10".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(template.amount_base, 400_000);
+        rate("500", "2026-02-01");
+        let record = mandatory_add_to_records(
+            &db_path,
+            &MandatoryAddToRecordsPayload {
+                template_id: template.id,
+                date: "2026-02-10".to_owned(),
+                wallet_id: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!((record.amount_original, record.amount_base), (1_000, 500_000));
         remove_test_db(&db_path);
     }
 

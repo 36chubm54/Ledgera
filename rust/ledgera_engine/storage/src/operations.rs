@@ -445,6 +445,25 @@ pub(crate) fn debt_payment_for_record_in_tx(
     }
 }
 
+/// What is left to pay once a payment is deleted. The payments that stay may still cover the
+/// debt: two devices can each pay it off while apart, and the extra one is deleted here.
+pub(crate) fn remaining_without_payment_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    debt_id: i64,
+    total_minor: i64,
+    restored_minor: i64,
+) -> StorageResult<i64> {
+    let paid_minor: i64 = tx
+        .query_row(
+            "SELECT COALESCE(SUM(principal_paid_minor), 0) FROM debt_payments
+             WHERE debt_id = ?1 AND operation_type NOT IN ('debt_take', 'loan_give')",
+            [debt_id],
+            |row| row.get(0),
+        )
+        .map_err(sqlite_err)?;
+    Ok(restored_minor.min((total_minor - paid_minor).max(0)))
+}
+
 pub(crate) fn delete_debt_linked_operation_record_in_tx(
     tx: &rusqlite::Transaction<'_>,
     record_id: i64,
@@ -494,8 +513,12 @@ pub(crate) fn delete_debt_linked_operation_record_in_tx(
         .map_err(sqlite_err)?;
     tx.execute("DELETE FROM debt_payments WHERE id = ?1", [payment_id])
         .map_err(sqlite_err)?;
-    let restored_remaining =
-        (remaining_amount_minor + principal_paid_minor).min(total_amount_minor);
+    let restored_remaining = remaining_without_payment_in_tx(
+        tx,
+        debt_id,
+        total_amount_minor,
+        remaining_amount_minor + principal_paid_minor,
+    )?;
     let next_status = if restored_remaining > 0 {
         "open".to_owned()
     } else {
