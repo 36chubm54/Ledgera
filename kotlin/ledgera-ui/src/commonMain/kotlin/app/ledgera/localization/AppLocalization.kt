@@ -1,5 +1,6 @@
 package app.ledgera.localization
 
+import app.ledgera.validation.DateValidation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
@@ -51,6 +52,8 @@ data class LocalizationCatalogs(
             // A wallet's name is the person's own words: "Cash" is not a label to translate.
             val localizedValues = values.mapValues { (token, value) ->
                 if (token == WALLET_TOKEN && value != DEFAULT_WALLET_NAME) return@mapValues value
+                // The engine writes dates as it stores them.
+                if (token == DATE_TOKEN && STORED_DATE.matches(value)) return@mapValues DateValidation.formatForDisplay(value)
                 selected[value] ?: russian[value]
                     ?: if (':' in value && contains(value)) translate(value, language) else value
             }
@@ -103,6 +106,8 @@ data class LocalizationCatalogs(
 
         /** `{wallet}` in a template holds a wallet's name, whatever characters and length it has. */
         private const val WALLET_TOKEN = "wallet"
+        private const val DATE_TOKEN = "date"
+        private val STORED_DATE = Regex("""\d{4}-\d{2}-\d{2}""")
 
         /** The name the engine gives the first wallet; it is shown in the user's language. */
         internal const val DEFAULT_WALLET_NAME = "Main Wallet"

@@ -280,6 +280,7 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
                 payment = payment,
                 overdrafts = overdrafts,
                 deleteLinkedRecord = state.deleteLinkedRecord,
+                overpaid = state.debts.any { it.id == payment.debtId && it.overpaidAmount != null },
                 engineError = state.error,
                 submitting = state.deleteInProgress,
                 onDeleteLinkedRecordChange = viewModel::updateDeleteLinkedRecord,
@@ -549,6 +550,7 @@ internal fun DeletePaymentConfirmDialog(
     payment: DebtPaymentItem,
     overdrafts: List<WalletOverdraft>,
     deleteLinkedRecord: Boolean,
+    overpaid: Boolean,
     engineError: String?,
     submitting: Boolean,
     onDeleteLinkedRecordChange: (Boolean) -> Unit,
@@ -567,6 +569,14 @@ internal fun DeletePaymentConfirmDialog(
         Text("${DateValidation.formatForDisplay(payment.paymentDate)} · ${payment.principalPaid.regionAmount()}")
         if (payment.recordId != null) {
             CheckRow("Delete linked operation row too", deleteLinkedRecord, enabled = !submitting, onChange = onDeleteLinkedRecordChange)
+            // The app cannot tell a payment written down twice from a second real one, so the person ticks the box.
+            if (overpaid && !deleteLinkedRecord) {
+                LText(
+                    "If this payment was recorded twice, delete its operation too. Otherwise the extra amount stays in the journal and in the wallet balance.",
+                    color = Ledgera.colors.warning,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             OverdraftWarning(overdrafts)
         } else {
             Caption("This payment has no linked operation row")
