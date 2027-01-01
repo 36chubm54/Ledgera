@@ -717,7 +717,11 @@ impl Shared {
                     .unwrap_or(PAGE_LIMIT)
                     .clamp(1, PAGE_LIMIT);
                 let packed = request.query("packed").is_some();
-                match self.serve_changes(&peer, &keys, since, limit, packed) {
+                // From 0 the peer starts over (it joined, replaced its ledger or
+                // lost a part of it): it gets its own versions back too, on the
+                // pages after the first as well.
+                let whole = since == 0 || request.query("whole").is_some();
+                match self.serve_changes(&peer, &keys, since, limit, packed, whole) {
                     Ok(page) => (200, page),
                     Err(error) => self.refusal(error),
                 }
@@ -846,15 +850,14 @@ impl Shared {
         since: i64,
         limit: usize,
         packed: bool,
+        whole: bool,
     ) -> P2pResult<Value> {
         let pass = Pass { shared: self, keys };
         pass.step(|_| {
             let engine = SyncEngine::attach(&self.db_path)?;
             engine.notice_older_copy(peer, since)?;
             engine.ingest()?;
-            // From 0 the peer starts over (it joined or replaced its ledger):
-            // it gets its own versions back too.
-            let echo_of = (since > 0).then_some(peer);
+            let echo_of = (!whole).then_some(peer);
             let (changes, has_more) = engine.changes_since(since, limit, echo_of)?;
             let next = changes.last().map_or(since, |change| change.lseq);
             // Asking from `since` means the peer holds everything before it.

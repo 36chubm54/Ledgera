@@ -595,6 +595,12 @@ impl PeerClient {
         self.changes_as(since, limit, "&packed=1")
     }
 
+    /// The same for a feed read from its start: later pages, too, bring this
+    /// device its own versions. An older build sends placeholders for them.
+    pub(crate) fn whole_changes(&self, since: i64, limit: usize) -> P2pResult<ChangesPage> {
+        self.changes_as(since, limit, "&packed=1&whole=1")
+    }
+
     fn changes_as(&self, since: i64, limit: usize, how: &str) -> P2pResult<ChangesPage> {
         let value = self.request(
             "GET",
@@ -760,6 +766,8 @@ struct PeerFeed<'a, P: Permit> {
     keys: &'a GroupKeys,
     permit: &'a P,
     start: Option<i64>,
+    /// Read from its start to its end.
+    whole: bool,
     /// What a whole load brought.
     versions: Versions,
     track: Option<&'a Track<'a>>,
@@ -822,7 +830,12 @@ impl<P: Permit> Place for PeerFeed<'_, P> {
 impl<P: Permit> Delivery for PeerFeed<'_, P> {
     fn fetch(&mut self, _engine: &SyncEngine, since: i64) -> P2pResult<Page> {
         self.start.get_or_insert(since);
-        let page = self.client.packed_changes(since, PAGE_LIMIT)?;
+        self.whole |= since == 0;
+        let page = if self.whole {
+            self.client.whole_changes(since, PAGE_LIMIT)?
+        } else {
+            self.client.packed_changes(since, PAGE_LIMIT)?
+        };
         Ok(Page {
             // Both devices hold the same key: a change that does not open is
             // damaged, and the page is refused as a whole.
@@ -894,6 +907,7 @@ pub(crate) fn pull_counted(
         keys,
         permit,
         start: None,
+        whole: false,
         versions: Versions::new(),
         track,
     };

@@ -1899,6 +1899,75 @@ fn entries_made_after_an_older_copy_of_the_file_come_back() {
     }
 }
 
+/// The same with a ledger of several pages: what this device entered is not
+/// only on the first one.
+#[test]
+fn a_long_feed_read_from_the_start_brings_all_own_entries_back() {
+    for (name, guest_begins) in [("pages-pull", true), ("pages-push", false)] {
+        let (path_a, path_b) = (ledger(&format!("{name}-a")), ledger(&format!("{name}-b")));
+        let add = |path: &str, tag: &str, count: i64| {
+            let mut conn = Connection::open(path).unwrap();
+            let tx = conn.transaction().unwrap();
+            tx.execute("INSERT INTO tags (name, color) VALUES (?1, '#112233')", [tag]).unwrap();
+            let tag_id = tx.last_insert_rowid();
+            for entry in 0..count {
+                tx.execute(
+                    "INSERT INTO records (type, date, wallet_id, amount_original, currency,
+                         rate_at_operation, amount_base, category)
+                     VALUES ('expense', '2026-12-01', 1, 10, 'KZT', 1, 10, ?1)",
+                    [format!("{tag} {entry}")],
+                )
+                .unwrap();
+                let record = tx.last_insert_rowid();
+                tx.execute("INSERT INTO record_tags (record_id, tag_id) VALUES (?1, ?2)", (record, tag_id))
+                    .unwrap();
+            }
+            tx.commit().unwrap();
+        };
+        add(&path_b, "host", 700);
+        add(&path_a, "mine", 600);
+        let copy = format!("{path_a}.copy");
+        let (a, b) = (service(&path_a, "A"), service(&path_b, "B"));
+        a.open_pairing().unwrap();
+        a.close_pairing();
+        std::fs::copy(&path_a, &copy).unwrap();
+        let code = b.open_pairing().unwrap().code;
+        a.join(&address(&b), &code).unwrap();
+        add(&path_a, "later", 30);
+        a.sync_with(b.device_id(), &address(&b)).unwrap();
+        let expected = categories(&path_b);
+        assert_eq!(expected.len(), 1330);
+
+        drop(a);
+        std::fs::copy(&copy, &path_a).unwrap();
+        let a = service(&path_a, "A");
+        if guest_begins {
+            let code = b.open_pairing().unwrap().code;
+            a.join(&address(&b), &code).unwrap();
+        } else {
+            drop(a);
+            let a = P2pService::start(P2pConfig {
+                port: 0,
+                discovery: false,
+                fast_pairing_kdf: true,
+                auto_exchange_interval_ms: 0,
+                push_delay_ms: 0,
+                group_key: b.group_key(),
+                ..P2pConfig::new(&path_a, "A")
+            })
+            .unwrap();
+            b.sync_with(a.device_id(), &address(&a)).unwrap();
+        }
+        let waiting: i64 = Connection::open(&path_a)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM sync_pending", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(waiting, 0, "{name}");
+        assert_eq!(categories(&path_a), expected, "{name}");
+        assert_eq!(categories(&path_b), expected, "{name}");
+    }
+}
+
 /// "Restore" in the app writes the entries of a backup into the same ledger.
 #[test]
 fn a_backup_restored_in_the_app_reaches_the_others() {

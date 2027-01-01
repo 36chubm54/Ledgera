@@ -171,7 +171,8 @@ that move its place, so the device notices the loss itself: a placeholder
 stands for an entry its journal does not know (`has_lost`), or a peer asks for
 what comes after a number its journal has not reached (`notice_older_copy`,
 once for a number). It then reads that peer's feed from the start, where its
-own versions are included; a peer that pushes to a place of 0 includes them as
+own versions are included on every page (`&whole=1`; a build that does not know
+it includes them on the first page only); a peer that pushes to a place of 0 includes them as
 well. Joining by code also reads the host from the start. Not noticed: a peer
 that pushes first, after a new entry was made in the old copy; joining by code
 helps then. The cloud feed has no such check.
