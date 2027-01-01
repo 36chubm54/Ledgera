@@ -601,7 +601,8 @@ mod tests {
         assert_eq!(copies.len(), 1);
         crate::import_backup(&ledger, &copies[0].path, None).unwrap();
         assert_eq!(records(), 1);
-        std::fs::remove_dir_all(folder).unwrap();
+        // Windows keeps the folder while this thread's read connection is open.
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]
