@@ -15,6 +15,7 @@ on:
       - "kotlin/ledgera-ui/src/commonMain/**"
       - "kotlin/ledgera-ui/src/jvmShared/**"
       - "kotlin/ledgera-ui/src/androidMain/**"
+      - "kotlin/ledgera-ui/src/androidHostTest/**"
       - "rust/ledgera_engine/**"
       - "gradle/**"
       - ".github/workflows/android-build.yml"
@@ -84,6 +85,9 @@ jobs:
           manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           (yes || true) | "$manager" --licenses > /dev/null
           "$manager" --install "platforms;android-$(version android-compileSdk)" "ndk;$(version android-ndk)" > /dev/null
+
+      - name: Test the Android code
+        run: ./gradlew -p kotlin/ledgera-android :shared:testAndroidHostTest
 
       # One APK for phones, one for emulators.
       - name: Build the APKs

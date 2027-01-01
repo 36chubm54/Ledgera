@@ -73,6 +73,10 @@ Current status:
   A debt in another currency is booked at the rate of the operation date and
   its funds check runs in the wallet's currency. This intentionally differs
   from the frozen Python `DebtService`, which books every debt at rate 1.
+  Deleting the extra payment of a debt that was paid off on two devices leaves
+  the debt closed while the other payments cover it. This intentionally differs
+  from the frozen Python, which opens a debt again whenever one of its payments
+  is deleted.
 - Editing an operation or a transfer is refused when it takes money out of a
   wallet that may not go below zero and leaves it there; edits that take
   nothing pass. A disabled wallet follows the same rule, for debts too, and
@@ -91,6 +95,11 @@ Current status:
   amount and leaves the original as it was.
   Current-rate import and
   wallet creation from import stay pending follow-up slices.
+- Dashboard goals differ from the frozen Python in two ways, both intentional.
+  A goal may name the wallets and assets it counts
+  (`docs/adr/0017-money-of-a-goal.md`); in Python it always counts all the money
+  in its currency. A goal with enough money counts as completed and is marked
+  "Reached"; in Python it counts only after "Complete" is pressed.
 - Full-backup restore accepts overlapping budgets of one category or tag: sync
   brings them together from two devices. Creating one is still refused.
 - Full-backup restore also reads the JSON backup of the Tkinter build (plain
@@ -215,6 +224,20 @@ mandatory payments, as Analytics counts them, and "Delete all" is refused while
 the journal is filtered, because it deletes every record and not only those shown.
 
 Goal: bring the shared Kotlin UI and Rust engine to Android.
+
+Status (2027-01-01): the client is version 0.1.39, numbered apart from the
+desktop, and shares its screens and engine with the desktop app. Done: every section
+of the desktop in phone and tablet layouts, the first-launch wizard, backups and
+files through the windows of the system, the encrypted ledger with keys in the
+Android Keystore, exchange rates, profiles, sync over Wi-Fi and through the
+cloud, hourly work in the background with notifications. APKs for arm64 and
+x86_64 are built in CI (`android-build.yml`) and signed after the owner's
+approval. The code of `androidMain` has tests that run without a phone
+(`:shared:testAndroidHostTest`).
+
+Open: an AAB and the publication in Google Play, `armeabi-v7a`, permission for
+the local network once the target is API 37, and a check on a real device of
+what an emulator cannot show (discovery over Wi-Fi, background work over days).
 
 Scope:
 

@@ -16,7 +16,7 @@
 //! The group key is not stored here: the caller keeps it in the platform's
 //! secure storage and passes it in on start; pairing returns the key to store.
 
-use ledgera_engine_storage::{LedgerBefore, forget_ledger_before};
+use ledgera_engine_storage::{LedgerBefore, forget_ledger_before, hold_ledger_writes};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -2115,6 +2115,8 @@ impl P2pService {
         let before;
         {
             let held = lock(&self.shared.sync_lock);
+            // What is saved after the copy was made is not in it.
+            let _writes = hold_ledger_writes();
             let key = self.shared.group.key();
             // Without room for a copy the device joins all the same.
             let copy = LedgerBefore::keep(&self.shared.db_path).ok();
@@ -2163,7 +2165,9 @@ impl P2pService {
         {
             let held = lock(&self.shared.sync_lock);
             // An entry typed in meanwhile would be lost: the device stays in
-            // the group then, with its load unfinished.
+            // the group then, with its load unfinished. One typed from here on
+            // waits and goes into the old ledger.
+            let writes = hold_ledger_writes();
             if SyncEngine::attach(&self.shared.db_path)?.last_edit() == edits {
                 // The host goes on listing a device that was in its group before.
                 let joined = (key.as_ref() != Some(&answer.group_key)).then(|| {
@@ -2173,6 +2177,7 @@ impl P2pService {
                         .with_patience(LEFT_PATIENCE)
                 });
                 self.shared.go_back(&held, copy, key)?;
+                drop(writes);
                 drop(held);
                 if let Some(joined) = joined {
                     // Out of reach, the host keeps it in the list.
@@ -2633,6 +2638,7 @@ impl HostLink {
             .group
             .check_base(shared.base_currency().as_deref(), group_base, replace)?;
         self.with_held_lock(|held| {
+            let _writes = hold_ledger_writes();
             let old_key = shared.group.key();
             // Without room for a copy the device joins all the same.
             let copy = LedgerBefore::keep(&shared.db_path).ok();
@@ -2673,6 +2679,7 @@ impl HostLink {
     /// since, which would be lost, so the device stays in the group.
     pub(crate) fn go_back(&self, before: BeforeEntry) -> P2pResult<bool> {
         self.with_held_lock(|held| {
+            let _writes = hold_ledger_writes();
             if SyncEngine::attach(&self.0.db_path)?.last_edit() != before.edits {
                 return Ok(false);
             }

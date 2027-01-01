@@ -137,7 +137,7 @@ private fun transferJournalItem(
     }
     return OperationJournalItem(
         key = "transfer:$transferId",
-        title = "Transfer · transfer #$transferId",
+        title = "Transfer",
         amount = "${primary.amountOriginal.toDecimalText()} ${primary.currency}",
         metaDate = primary.date,
         metaType = "transfer",

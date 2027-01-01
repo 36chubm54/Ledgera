@@ -20,7 +20,7 @@ use super::super::{P2pResult, SyncEngine, crypto, tls};
 use super::{Exchange, JoinResult, P2pService, Shared, check_peer_reads, lock, own_address};
 use crate::group::{Entered, Entry};
 use crate::{ErrorCode, SyncError};
-use ledgera_engine_storage::LedgerBefore;
+use ledgera_engine_storage::{LedgerBefore, hold_ledger_writes};
 
 /// Taking a ledger over there means a backup first.
 const GIVE_TIME: Duration = Duration::from_secs(150);
@@ -277,6 +277,7 @@ impl Shared {
         let address = format!("{}:{port}", asked.ip);
         let entered = {
             let held = lock(&self.sync_lock);
+            let _writes = hold_ledger_writes();
             let old_key = self.group.key();
             // Without room for a copy the device enters all the same.
             let copy = LedgerBefore::keep(&self.db_path).ok();

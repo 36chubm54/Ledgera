@@ -286,7 +286,7 @@ Edit operation	Изменить операцию
 Edit selected asset	Изменить выбранный актив
 Edit selected distribution node	Изменить выбранный элемент распределения
 Edit selected operation	Изменить выбранную операцию
-Edit transfer #{id}	Изменить перевод №{id}
+Edit transfer	Изменить перевод
 Edit wallet	Изменить кошелёк
 Effective date	Дата действия
 Effective date path	Путь к дате действия
@@ -641,7 +641,6 @@ Transfer not found	Перевод не найден
 Transfer not found: {hidden}	Перевод не найден
 Transfer updated	Перевод обновлён
 Transfer wallets must be different	Кошельки перевода должны различаться
-Transfer · transfer #{id}	Перевод · перевод №{id}
 Transfer-linked	Связано с переводом
 Transfer-linked rows are read-only in this beta.1 slice	Строки переводов доступны только для чтения в этой версии beta.1
 Transfers	Переводы

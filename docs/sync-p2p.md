@@ -355,7 +355,10 @@ not page by page:
   fails half way.
   The waiting call fails with `load_cancelled`. When the person has made an
   entry meanwhile, putting the copy back would lose it: the device stays in the
-  group then, with the load `unfinished`. The same copy is put back when
+  group then, with the load `unfinished`. While the group is entered and
+  while the copy is put back, what the person saves waits
+  (`hold_ledger_writes`), so that no entry falls between the look at the ledger
+  and its return. The same copy is put back when
   entering the group fails half-way.
   The device then sends a signed `POST /v1/left` with the key of the group it
   has just been in, and the host takes it off its list. It is not sent when the

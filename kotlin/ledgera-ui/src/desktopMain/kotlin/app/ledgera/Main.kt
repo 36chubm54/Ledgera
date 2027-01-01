@@ -4,19 +4,15 @@ package app.ledgera
 import app.ledgera.runtime.DesktopHomeRegion
 import app.ledgera.localization.regionCurrency
 import app.ledgera.ui.SaveTarget
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.widthIn
 import app.ledgera.bridge.RustProfiles
 import app.ledgera.profiles.DEFAULT_PROFILE_NAME
 import app.ledgera.profiles.LedgerHost
 import app.ledgera.profiles.LedgerProfile
+import app.ledgera.profiles.LedgerSplash
 import app.ledgera.profiles.LedgerView
 import app.ledgera.profiles.OtherProfiles
 import app.ledgera.profiles.ProfilesViewModel
 import app.ledgera.runtime.DesktopLedgerOpener
-import app.ledgera.theme.LedgeraDialogWidth
-import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.LocalViewOnly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -64,9 +60,7 @@ import app.ledgera.localization.DesktopLocalizationPreferences
 import app.ledgera.localization.DesktopLocalizationPreferencesValue
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.RegionFormatRuntime
-import app.ledgera.localization.buildLocalizationCatalogs
-import app.ledgera.localization.parseLocalizationCatalog
-import app.ledgera.ui.LaunchSplash
+import app.ledgera.localization.loadLocalizationCatalogs
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.shell.AppShell
 import app.ledgera.shell.HandOver
@@ -87,7 +81,6 @@ import app.ledgera.runtime.ReducedMotion
 import app.ledgera.shell.LocalReducedMotion
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
-import app.ledgera.resources.Res
 import app.ledgera.runtime.ClassArchives
 import app.ledgera.runtime.DefaultDatabasePath
 import app.ledgera.runtime.StartupClassPreloader
@@ -245,17 +238,11 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
         var catalogs by remember { mutableStateOf(app.ledgera.localization.LocalizationCatalogs.Empty) }
         LaunchedEffect(Unit) {
             // Parsed off the UI thread: it ran right before the first frames and held the splash still.
-            catalogs = withContext(Dispatchers.Default) { runCatching {
-                buildLocalizationCatalogs(
-                    english = parseLocalizationCatalog(Res.readBytes("files/i18n/en.tsv")),
-                    russian = parseLocalizationCatalog(Res.readBytes("files/i18n/ru.tsv")),
-                    kazakh = parseLocalizationCatalog(Res.readBytes("files/i18n/kk.tsv")),
-                ).also { it.warmUp() }
-            }.getOrElse { failure ->
-                // A single malformed row disables every translation; make that visible in the console.
-                System.err.println("Ledgera: localization catalogs failed to load, falling back to English: ${failure.message}")
-                app.ledgera.localization.LocalizationCatalogs.Empty
-            } }
+            catalogs = withContext(Dispatchers.Default) {
+                loadLocalizationCatalogs { failure ->
+                    System.err.println("Ledgera: localization catalogs failed to load, falling back to English: ${failure.message}")
+                }
+            }
         }
         LaunchedEffect(localizationPreferences.language, localizationPreferences.region) {
             applyLocaleSettings(localizationPreferences)
@@ -307,21 +294,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             }
                         }
                     } else if (view !is LedgerView.Open) {
-                        val failed = view as? LedgerView.Failed
-                        LaunchSplash(
-                            failed = failed != null,
-                            failure = if (failed?.tooNew == true) {
-                                "This ledger was written by a newer version of Ledgera. Install the latest version to open it."
-                            } else {
-                                "The ledger database could not be opened"
-                            },
-                            actions = {
-                                running.profiles?.let {
-                                    Spacer(Modifier.height(LedgeraSpacing.xl))
-                                    OtherProfiles(it, Modifier.widthIn(max = LedgeraDialogWidth.form))
-                                }
-                            },
-                        )
+                        LedgerSplash(view, running.profiles)
                     } else {
                     val ledger = view.ledger
                     val settings = remember(view) { running.opener.settings(current) }

@@ -34,6 +34,7 @@ maturin build --out dist/wheels \
 ./gradlew :ledgera-ui:traceHotkeys           # самопроверка реестра шорткатов
 
 # Android (отдельная сборка Gradle; нужны Android SDK и NDK из gradle/libs.versions.toml, путь в ANDROID_HOME)
+./gradlew -p kotlin/ledgera-android :shared:testAndroidHostTest   # тесты кода androidMain на компьютере (Robolectric)
 ./gradlew -p kotlin/ledgera-android :app:assembleDebug   # для эмулятора: -Pledgera.abis=arm64-v8a,x86_64
 ```
 

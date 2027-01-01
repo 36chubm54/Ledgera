@@ -217,6 +217,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync: an entry saved at the very moment "Cancel" stopped the first load of a ledger is no longer lost: it waits and goes into the ledger that is put back. The same while a group is being entered.
+- Transfers are shown without their internal number, in the journal and in the title of the edit form.
 - Sync between devices no longer fails to start, with "Sync failed" until the next launch, when the ledger is being written at the same moment. It happened as the app opened, mostly on a slow device.
 - Sync: a transfer changed on two devices, the sum on one and the day on the other, keeps both changes. When both changed the same thing, the later edit wins for the transfer, its operations and the commission together. Before, the transfer and its operations could show different sums.
 - Sync: when two devices change different things in one operation, both get both changes, whichever asks first. One of them could keep only its own change. Operations that stayed different are made the same after the update.
@@ -496,6 +498,7 @@ This project adheres to Semantic Versioning.
 
 ### Testing
 
+- Android: the code that exists only there (secrets, settings of the profiles, file windows, background rounds) has tests that run on a computer and in the Android build: `./gradlew -p kotlin/ledgera-android :shared:testAndroidHostTest`.
 - Validated the beta.1 Kotlin shell with `cargo test --manifest-path rust\ledgera_engine\Cargo.toml -p ledgera_engine_kotlin_ffi --lib --bins`.
 - Validated `:ledgera-ui:desktopTest` from an ASCII `subst` path because the local Windows Gradle/JUnit worker still cannot load test classes reliably from the Cyrillic checkout path.
 - Validated the standalone Operations CRUD slice with targeted `ledgera_engine_storage` record tests and the full `ledgera_engine_kotlin_ffi` lib/bin test gate.

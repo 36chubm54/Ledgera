@@ -129,7 +129,7 @@ class LocalizationCoverageTest {
         val kk = AppLocalization(AppLanguage.KAZAKH, "KZ", catalogs)
         assertEquals("Операцияларға өту", kk.text("Switch to Operations"))
         assertEquals("Қате: Сома оң сан болуы керек", kk.text("Error: Amount must be a positive number"))
-        assertEquals(kazakh.getValue("Edit transfer #{id}").replace("{id}", "7"), kk.text("Edit transfer #7"))
+        assertEquals(kazakh.getValue("Transfers: {count}").replace("{count}", "7"), kk.text("Transfers: 7"))
     }
 
     @Test

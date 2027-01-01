@@ -404,11 +404,15 @@ pub(crate) fn wallet_currency_in_tx(tx: &rusqlite::Transaction<'_>, wallet_id: i
     .map_err(sqlite_err)
 }
 
-/// Of the rate entered by hand and the one a provider gave, each with its date, the newer one
-/// counts; on the same date the one entered by hand.
+/// Of the rate entered by hand and the one a provider gave, the newer one counts; on the same
+/// date the one entered by hand.
+fn manual_rate_counts(entered_on: &str, provided_on: &str) -> bool {
+    entered_on >= provided_on
+}
+
 fn newer_rate(manual: Option<DatedRate>, provided: Option<DatedRate>) -> Option<DatedRate> {
     match (manual, provided) {
-        (Some(manual), Some(provided)) if provided.date > manual.date => Some(provided),
+        (Some(manual), Some(provided)) if !manual_rate_counts(&manual.date, &provided.date) => Some(provided),
         (manual, provided) => manual.or(provided),
     }
 }
@@ -545,9 +549,8 @@ pub fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f6
     for snapshot in snapshots {
         let (currency, date, rate_text) = snapshot.map_err(sqlite_err)?;
         let currency = currency.trim().to_uppercase();
-        // The same rule as `newer_rate`: on one date the rate entered by hand counts.
         if rates.contains_key(&currency)
-            || manual.get(&currency).is_some_and(|(entered, _)| *entered >= date)
+            || manual.get(&currency).is_some_and(|(entered, _)| manual_rate_counts(entered, &date))
         {
             continue;
         }
