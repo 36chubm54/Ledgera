@@ -1134,6 +1134,7 @@ Protect with a password	Protect with a password
 Password	Password
 Repeat the password	Repeat the password
 Without the password this copy cannot be opened: Ledgera does not keep it.	Without the password this copy cannot be opened: Ledgera does not keep it.
+Spaces at the start and the end of the password are left out.	Spaces at the start and the end of the password are left out.
 Anyone who gets this file can read the whole ledger.	Anyone who gets this file can read the whole ledger.
 Enter its password, or the recovery key the ledger had when the copy was made.	Enter its password, or the recovery key the ledger had when the copy was made.
 Password or recovery key	Password or recovery key

@@ -103,6 +103,29 @@ class ExpandingPlacesTest {
     }
 
     @Test
+    fun aPasswordIsTakenWithoutTheSpacesAroundIt() {
+        val form = BackupExportForm(encrypted = true)
+        val notice = "Spaces at the start and the end"
+        inFormScene({ Column { BackupExportFields(form) } }) {
+            type("long enough")
+            type("long enough ", field = 1)
+            assertFalse(shows(notice), "shown before the next word could follow")
+            // The notice waits in real time, not in the time of the scene.
+            Thread.sleep(700)
+            settle()
+            assertTrue(shows(notice))
+            assertEquals(null, form.problem)
+            assertEquals("long enough", form.passwordToUse)
+            type("long enough", field = 1)
+            assertFalse(shows(notice))
+            // The spaces do not count towards the length.
+            type(" short  ")
+            type(" short  ", field = 1)
+            assertEquals("The password needs at least 8 characters", form.problem)
+        }
+    }
+
+    @Test
     fun thePasswordOfACopy() {
         val form = BackupExportForm(encrypted = false)
         inFormScene({ Column { BackupExportFields(form); Text("Below") } }) {

@@ -1,5 +1,7 @@
 package app.ledgera.settings
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.padding
 import app.ledgera.ui.Expanding
 import androidx.compose.ui.draw.clip
@@ -75,11 +77,16 @@ internal class BackupExportForm(val encrypted: Boolean) {
     var password by mutableStateOf("")
     var repeated by mutableStateOf("")
 
+    /** What is typed without the spaces around it: one is easily copied along, and nobody would see it. */
+    val newPassword: String get() = password.trim()
+
+    val hasOuterSpaces: Boolean get() = password != newPassword || repeated != repeated.trim()
+
     /** Null when the copy can be made. */
-    val problem: String? get() = if (protect) BackupPassword.problem(password, repeated) else null
+    val problem: String? get() = if (protect) BackupPassword.problem(newPassword, repeated.trim()) else null
 
     /** Null for an open copy. */
-    val passwordToUse: String? get() = password.takeIf { protect }
+    val passwordToUse: String? get() = newPassword.takeIf { protect }
 }
 
 /** [onExport] gets the password, or null for an open copy. */
@@ -116,11 +123,14 @@ internal fun BackupExportFields(form: BackupExportForm) {
         Expanding(form.protect, Modifier.fillMaxWidth()) {
             Column(Modifier.padding(top = LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
                 PasswordField("Password", form.password) { form.password = it }
-                PasswordField("Repeat the password", form.repeated) { form.repeated = it }
-                if (form.password.length >= BackupPassword.MIN_LENGTH) {
-                    LText(BackupPassword.strength(form.password), style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+                Column {
+                    PasswordField("Repeat the password", form.repeated) { form.repeated = it }
+                    OuterSpacesNotice(form.hasOuterSpaces)
                 }
-                val said = form.password.isNotEmpty() && (form.password.length < BackupPassword.MIN_LENGTH || form.repeated.isNotEmpty())
+                if (form.newPassword.length >= BackupPassword.MIN_LENGTH) {
+                    LText(BackupPassword.strength(form.newPassword), style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+                }
+                val said = form.password.isNotEmpty() && (form.newPassword.length < BackupPassword.MIN_LENGTH || form.repeated.isNotEmpty())
                 FormErrors(form.problem.takeIf { said })
                 if (!form.encrypted) {
                     LText(
@@ -141,6 +151,26 @@ internal fun BackupExportFields(form: BackupExportForm) {
         }
     }
 }
+
+/** Waits a little: between two words of a password the last character is a space too. */
+@Composable
+private fun OuterSpacesNotice(hasOuterSpaces: Boolean) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(hasOuterSpaces) {
+        if (hasOuterSpaces) delay(OUTER_SPACES_MILLIS)
+        shown = hasOuterSpaces
+    }
+    Expanding(shown) {
+        LText(
+            "Spaces at the start and the end of the password are left out.",
+            Modifier.padding(top = LedgeraSpacing.xs),
+            style = MaterialTheme.typography.bodySmall,
+            color = Ledgera.colors.warning,
+        )
+    }
+}
+
+private const val OUTER_SPACES_MILLIS = 500L
 
 /** Opens a protected copy that this ledger's own key does not. */
 @Composable

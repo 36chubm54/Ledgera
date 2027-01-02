@@ -323,7 +323,13 @@ fn read_content(
     };
     let packed = match (own, secret) {
         (Err(VaultError::CopyWrong), None) => return Err(BackupError::Locked),
-        (Err(VaultError::CopyWrong), Some(secret)) => open(Unlock::Typed(secret)),
+        // First as it is typed: a password made before could begin or end with a space.
+        (Err(VaultError::CopyWrong), Some(secret)) => match open(Unlock::Typed(secret)) {
+            Err(VaultError::CopyWrong) if secret.trim() != secret => {
+                open(Unlock::Typed(secret.trim()))
+            }
+            opened => opened,
+        },
         (own, _) => own,
     }
     .map_err(|error| match error {
@@ -423,6 +429,33 @@ mod tests {
                 .unwrap()
                 .ends_with("auto.json")
         );
+    }
+
+    #[test]
+    fn a_space_copied_along_with_a_password_does_not_matter() {
+        let folder = Folder::new("spaces");
+        let ledger = folder.ledger("ledgera.db", "Savings");
+        let other = folder.ledger("other.db", "Other");
+        let copy = folder.path("copy.ledgera");
+        let opens = |typed: &str| preview_backup(&other, &copy, Some(typed)).map(|_| ());
+
+        export_protected_backup(&ledger, &copy, Some("long enough")).unwrap();
+        for typed in [
+            "long enough",
+            "long enough ",
+            " long enough",
+            "\tlong enough\n",
+        ] {
+            assert_eq!(opens(typed), Ok(()), "{typed:?}");
+        }
+        for typed in ["longenough", "long  enough", "long enoug ", " "] {
+            assert_eq!(opens(typed), Err(BackupError::WrongKey), "{typed:?}");
+        }
+
+        // A password made before, with a space at its end, is still opened as it is.
+        export_protected_backup(&ledger, &copy, Some("long enough ")).unwrap();
+        assert_eq!(opens("long enough "), Ok(()));
+        assert_eq!(opens("long enough"), Err(BackupError::WrongKey));
     }
 
     #[test]
