@@ -42,6 +42,9 @@ import app.ledgera.theme.LocalFullScreenForms
 /** A field that takes an amount, a rate or a percent opens the digits of an on-screen keyboard. */
 internal val AmountKeyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
+/** For secrets: the keyboard of a phone neither suggests what is typed nor remembers it. */
+internal val SecretKeyboard = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
+
 /** [this] for a dialog over the whole screen, which keeps clear of the system bars by itself. */
 internal expect fun DialogProperties.fullScreen(): DialogProperties
 

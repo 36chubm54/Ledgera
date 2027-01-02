@@ -2,6 +2,7 @@ package app.ledgera.settings
 
 import app.ledgera.ui.Expanding
 import app.ledgera.ui.Caption
+import app.ledgera.ui.SecretKeyboard
 import app.ledgera.ui.SectionCard
 import app.ledgera.model.AutomaticBackup
 import app.ledgera.ui.rememberEditedEntry
@@ -1116,6 +1117,7 @@ internal fun ExchangeRateCredentialDialog(
                     label = { LText("API key") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = SecretKeyboard,
                     modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                 )
                 LText("The key is stored in the system password store and is not included in backups.", style = MaterialTheme.typography.bodySmall)

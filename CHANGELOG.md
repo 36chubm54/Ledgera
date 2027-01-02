@@ -219,6 +219,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Android: the keyboard no longer suggests what is typed in the fields of a password, a recovery key and the API key of exchange rates, and does not remember it.
 - Kotlin Desktop: a wallet in another currency shows its own balance on the operations page too, with the base currency under it, as in Settings and on a phone.
 - Reports: a PDF no longer shows the service mark "[transfer:2]" as the note of a transfer's commission.
 - Wallets: an operation in another currency counts in the balance at the rate of its operation, as in the Tkinter build, and not at the current one. A balance in the base currency no longer changes by itself when the rate does, is the same on every device, and needs no rate. The sparkline, net worth, goals, the funds check and the balances offered to a new profile go by it too, so the sums shown may shift once after the update. Money in the own currency of a wallet still follows the rate when it is shown in the base currency.

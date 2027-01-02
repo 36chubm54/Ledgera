@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -87,7 +86,7 @@ private fun SecretField(
         // Not disabled: that would take the focus away before the next try.
         readOnly = busy,
         visualTransformation = if (visible) shown else PasswordVisualTransformation(),
-        keyboardOptions = if (onDone == null) KeyboardOptions.Default else KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardOptions = if (onDone == null) SecretKeyboard else SecretKeyboard.copy(imeAction = ImeAction.Done),
         keyboardActions = if (onDone == null) KeyboardActions.Default else KeyboardActions(onDone = { onDone() }),
         trailingIcon = {
             IconButton(
