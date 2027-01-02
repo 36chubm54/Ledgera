@@ -854,7 +854,7 @@ impl Shared {
                     Err(answer) => return answer,
                 };
                 match self.read(|engine| engine.peer_cursor(&peer)) {
-                    Ok(cursor) => (200, json!({"cursor": cursor})),
+                    Ok(cursor) => (200, json!({"cursor": cursor, "packed": true})),
                     Err(error) => (500, error.body()),
                 }
             }
@@ -974,23 +974,25 @@ impl Shared {
         let Ok(page) = serde_json::from_slice::<PushPage>(body) else {
             return (400, json!({"error": "bad push page"}));
         };
-        if page.next < page.since
-            || page
+        let opened = match &page.packed {
+            Some(packed) => transport::unpack(keys, page.since, page.next, packed),
+            None => page
                 .changes
                 .iter()
-                .any(|item| item.seq <= page.since || item.seq > page.next)
-        {
-            return (400, json!({"error": "bad push page"}));
-        }
-        let changes = match page
-            .changes
-            .iter()
-            .map(|item| decrypt_change(keys, item))
-            .collect::<P2pResult<Vec<_>>>()
-        {
+                .map(|item| decrypt_change(keys, item))
+                .collect::<P2pResult<Vec<_>>>(),
+        };
+        let changes = match opened {
             Ok(changes) => changes,
             Err(error) => return (400, error.body()),
         };
+        if page.next < page.since
+            || changes
+                .iter()
+                .any(|change| change.lseq <= page.since || change.lseq > page.next)
+        {
+            return (400, json!({"error": "bad push page"}));
+        }
         let since = page.since;
         let pushed_left = page.left;
         let page = Page {

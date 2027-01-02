@@ -94,6 +94,10 @@ pub struct PushPage {
     /// The cursor after this page.
     pub next: i64,
     pub changes: Vec<WireChange>,
+    /// The changes in one piece ([`pack`]), for a receiver that says it reads
+    /// that; `changes` is empty then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packed: Option<String>,
     /// The sender's base currency (see [`ChangesPage::base_currency`]).
     #[serde(default)]
     pub base_currency: Option<String>,
@@ -637,12 +641,17 @@ impl PeerClient {
     /// How far the peer has this device's changes; `None` when the peer runs
     /// an older build without push (it then has to pull after a notify).
     pub fn push_cursor(&self) -> P2pResult<Option<i64>> {
+        Ok(self.push_start()?.map(|(cursor, _)| cursor))
+    }
+
+    /// The same, and whether the peer reads packed pages.
+    fn push_start(&self) -> P2pResult<Option<(i64, bool)>> {
         let (status, value) = self.request_status("GET", "/v1/push", None, true)?;
         match status {
             200 => value
                 .get("cursor")
                 .and_then(Value::as_i64)
-                .map(Some)
+                .map(|cursor| Some((cursor, value.get("packed") == Some(&Value::Bool(true)))))
                 .ok_or_else(|| "GET /v1/push: answer has no cursor".into()),
             404 if value.get("error").and_then(Value::as_str) == Some("not found") => Ok(None),
             _ => Err(self.refused("GET /v1/push", status, &value)),
@@ -1002,11 +1011,14 @@ pub(crate) fn push_counted(
         engine.ingest()?;
         engine.base_currency()
     })?;
-    let Some(mut cursor) = client.push_cursor()? else {
+    let Some((mut cursor, packs)) = client.push_start()? else {
         return Ok(None);
     };
     // The peer checks the time of a signed request.
     permit.step(|_| engine.clock_is_right())?;
+    // Sealed one by one, a ledger is ten times as large: minutes on a phone's
+    // own access point.
+    let limit = if packs { PAGE_LIMIT } else { PUSH_PAGE_LIMIT };
     let mut total = TableCounts::new();
     let mut gaps = 0;
     // The peer has nothing yet: it writes all of it down at the last page.
@@ -1017,6 +1029,7 @@ pub(crate) fn push_counted(
         // cursor, and `next` does that alone: a device that has just taken a
         // whole ledger does not send it back entry by entry.
         let mut wire = Vec::new();
+        let mut whole_page = Vec::new();
         let mut size = 0;
         let mut sent = TableCounts::new();
         let mut next = cursor;
@@ -1029,29 +1042,39 @@ pub(crate) fn push_counted(
         };
         while more {
             let (changes, rest) =
-                permit.step(|_| engine.changes_unknown_to(next, PUSH_PAGE_LIMIT, &known))?;
+                permit.step(|_| engine.changes_unknown_to(next, limit, &known))?;
             more = rest;
-            for change in &changes {
+            for change in changes {
                 if change.hlc.ends_with(SKIP) {
                     next = change.lseq;
                     continue;
                 }
-                let item = encrypt_change(keys, change)?;
-                let item_size = serde_json::to_string(&item)
-                    .map_err(|error| error.to_string())?
-                    .len();
+                let item = if packs {
+                    None
+                } else {
+                    Some(encrypt_change(keys, &change)?)
+                };
+                let item_size = match &item {
+                    Some(item) => serde_json::to_string(item),
+                    None => serde_json::to_string(&change),
+                }
+                .map_err(|error| error.to_string())?
+                .len();
                 if item_size > PUSH_BODY_BUDGET {
                     return Err("a change is too large to send to a peer".into());
                 }
-                if size + item_size > PUSH_BODY_BUDGET || wire.len() == PUSH_PAGE_LIMIT {
+                if size + item_size > PUSH_BODY_BUDGET || wire.len() + whole_page.len() == limit {
                     more = false;
                     break;
                 }
                 next = change.lseq;
                 size += item_size;
-                wire.push(item);
                 if peer_id.is_none_or(|peer| !made_by(&change.hlc, peer)) {
                     *sent.entry(change.table.clone()).or_default() += 1;
+                }
+                match item {
+                    Some(item) => wire.push(item),
+                    None => whole_page.push(change),
                 }
             }
         }
@@ -1066,11 +1089,14 @@ pub(crate) fn push_counted(
             // The answer comes after the peer has written the whole ledger.
             client.set_patience(LOAD_TIME);
         }
-        delivered += wire.len() as u64;
+        delivered += (wire.len() + whole_page.len()) as u64;
         let page = PushPage {
             since: cursor,
             next,
             changes: wire,
+            packed: packs
+                .then(|| pack(keys, cursor, next, &whole_page))
+                .transpose()?,
             base_currency: base.clone(),
             left: Some(left),
         };

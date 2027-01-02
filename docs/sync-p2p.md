@@ -378,7 +378,10 @@ not page by page:
   compressed first and then sealed as a whole (`packed` in the answer, with an
   empty `changes`), about a tenth of that. The seal covers the page's place in
   the feed. A build that does not know `packed` ignores it and answers with
-  single changes; one that does not ask gets them. Pushed pages are not packed.
+  single changes; one that does not ask gets them. Pushed
+  pages are packed the same way, up to 500 changes each, when the receiver says
+  `"packed": true` in its answer to `GET /v1/push`; an older one gets single
+  changes, 200 at most.
 - **Nothing goes back.** The push that follows a whole load leaves out the
   versions the load brought, whoever made them (`changes_unknown_to`). A
   device's own versions were never returned to it, but entries of a third

@@ -75,6 +75,8 @@ fn allowed(asking: &P2pService, asked: &P2pService, address: &str, want: Want) {
 struct Line {
     address: String,
     left: Arc<AtomicUsize>,
+    /// Bytes both ways.
+    carried: Arc<AtomicUsize>,
 }
 
 fn line(port: u16) -> Line {
@@ -82,6 +84,8 @@ fn line(port: u16) -> Line {
     let address = listener.local_addr().unwrap().to_string();
     let left = Arc::new(AtomicUsize::new(usize::MAX));
     let allowance = Arc::clone(&left);
+    let carried = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&carried);
     thread::spawn(move || {
         for near in listener.incoming().flatten() {
             let through = allowance
@@ -95,9 +99,11 @@ fn line(port: u16) -> Line {
                 (near.try_clone().unwrap(), far.try_clone().unwrap()),
                 (far, near),
             ] {
+                let counted = Arc::clone(&counted);
                 thread::spawn(move || {
                     let mut buffer = [0; 16 * 1024];
                     while let Ok(read) = from.read(&mut buffer) {
+                        counted.fetch_add(read, Ordering::SeqCst);
                         if read == 0 || to.write_all(&buffer[..read]).is_err() {
                             break;
                         }
@@ -107,7 +113,7 @@ fn line(port: u16) -> Line {
             }
         }
     });
-    Line { address, left }
+    Line { address, left, carried }
 }
 
 /// What the screen of a device shows while `work` runs.
@@ -201,6 +207,27 @@ fn a_given_ledger_is_followed_on_both_screens() {
     assert_eq!((count(&theirs, "tags"), count(&theirs, "records")), (TAGS, 1));
 }
 
+/// Given, a ledger took ten times the bytes of one that is taken: minutes
+/// over the access point of a phone.
+#[test]
+fn a_ledger_takes_as_few_bytes_given_as_taken() {
+    let carried = |name: &str, want: Want| {
+        let (full, empty) = (full_ledger(&format!("{name}-a")), ledger(&format!("{name}-b")));
+        let (laptop, phone) = (service(&full, "Laptop"), service(&empty, "Phone"));
+        let (asking, asked) = match want {
+            Want::Give => (&laptop, &phone),
+            _ => (&phone, &laptop),
+        };
+        let line = line(asked.port());
+        allowed(asking, asked, &line.address, want);
+        asking.ask_finish().unwrap();
+        assert_eq!(count(&empty, "tags"), TAGS);
+        line.carried.load(Ordering::SeqCst)
+    };
+    let (taken, given) = (carried("taken", Want::Take), carried("given", Want::Give));
+    assert!(given < taken * 2, "{given} given, {taken} taken");
+}
+
 #[test]
 fn a_ledger_pushed_in_part_waits_for_the_rest() {
     let (mine, theirs) = (full_ledger("part-a"), ledger("part-b"));
@@ -223,6 +250,7 @@ fn a_ledger_pushed_in_part_waits_for_the_rest() {
             .iter()
             .map(|change| transport::encrypt_change(&keys, change).unwrap())
             .collect(),
+        packed: None,
         base_currency: None,
         left: Some(1_000),
     };
