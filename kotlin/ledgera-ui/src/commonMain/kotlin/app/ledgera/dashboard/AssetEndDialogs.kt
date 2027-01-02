@@ -20,6 +20,7 @@ import app.ledgera.shortcuts.confirmationKeyboardNavigation
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.Caption
 import app.ledgera.ui.ConfirmDeleteDialog
+import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.ui.dialogWidth
@@ -62,27 +63,33 @@ internal fun DeactivateAssetDialog(
     goals: List<String>,
     onConfirm: (day: String) -> Unit,
     onCancel: () -> Unit,
+    saving: Boolean = false,
+    error: String? = null,
 ) {
     val day = remember { LastDay() }
     fun confirm() {
         day.ymd?.let(onConfirm)
     }
+    fun cancel() {
+        if (!saving) onCancel()
+    }
     AlertDialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = ::cancel,
         properties = formProperties(day.text),
         title = { LText("Deactivate asset?") },
         text = {
             Column(
-                Modifier.dialogWidth(LedgeraDialogWidth.confirm).confirmationKeyboardNavigation(onCancel, ::confirm),
+                Modifier.dialogWidth(LedgeraDialogWidth.confirm).confirmationKeyboardNavigation(::cancel, ::confirm),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
                 LText("\"${asset.name}\" will not count in net worth and goals until you activate it again.")
                 LosingProgress(goals)
                 LastDayField(day)
+                FormErrors(error)
             }
         },
-        confirmButton = { Button(onClick = ::confirm, enabled = day.ymd != null) { LText("Deactivate") } },
-        dismissButton = { TextButton(onClick = onCancel) { LText("Cancel") } },
+        confirmButton = { Button(onClick = ::confirm, enabled = day.ymd != null && !saving) { LText("Deactivate") } },
+        dismissButton = { TextButton(onClick = ::cancel, enabled = !saving) { LText("Cancel") } },
     )
 }
 
@@ -93,12 +100,16 @@ internal fun DeleteAssetDialog(
     onDelete: (day: String) -> Unit,
     onErase: () -> Unit,
     onCancel: () -> Unit,
+    saving: Boolean = false,
+    error: String? = null,
 ) {
     val day = remember { LastDay() }
     var erase by remember { mutableStateOf(false) }
     ConfirmDeleteDialog(
         title = "Delete asset?",
         message = "\"${asset.name}\" will no longer count in net worth and goals, on synced devices too. This cannot be undone.",
+        submitting = saving,
+        error = error,
         confirmEnabled = erase || day.ymd != null,
         onConfirm = { if (erase) onErase() else day.ymd?.let(onDelete) },
         onDismiss = onCancel,

@@ -42,6 +42,10 @@ data class DashboardUiState(
     val loading: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    /** An open form is being saved, or its entry deleted. */
+    val saving: Boolean = false,
+    /** Why the ledger refused what the open form holds; the form stays open and shows it. */
+    val formError: String? = null,
 )
 
 class DashboardViewModel(
@@ -121,17 +125,22 @@ class DashboardViewModel(
     /** The toast has been shown; an error stays on the page until the next load. */
     fun clearNotice() = mutableState.update { it.copy(notice = null) }
 
-    fun createAsset(name: String, category: String, currency: String, value: String, date: String, note: String) = mutate {
+    /** The form was changed or has gone: what was refused is no longer in it. */
+    fun clearFormError() = mutableState.update { it.copy(formError = null) }
+
+    // What a form sends: onSaved closes it, and after a refusal it stays open with what was typed.
+
+    fun createAsset(name: String, category: String, currency: String, value: String, date: String, note: String, onSaved: () -> Unit = {}) = save(onSaved) {
         engine.createDashboardAsset(name, category, currency, MoneyValidation.normalizeDecimalText(value), date, note)
             .also { createdRow.remember(DashboardRow.Asset(it.id)) }
     }
-    fun updateAsset(assetId: Long, name: String, category: String, currency: String, value: String, snapshotDate: String, note: String) = mutate {
+    fun updateAsset(assetId: Long, name: String, category: String, currency: String, value: String, snapshotDate: String, note: String, onSaved: () -> Unit = {}) = save(onSaved) {
         engine.updateDashboardAsset(assetId, name, category, currency, MoneyValidation.normalizeDecimalText(value), snapshotDate, note)
     }
     fun addAssetSnapshot(assetId: Long, value: String, date: String, note: String) = mutate {
         engine.addDashboardAssetSnapshot(assetId, MoneyValidation.normalizeDecimalText(value), date, note)
     }
-    fun saveAssetSnapshots(updates: List<DashboardAssetSnapshotUpdate>, date: String) = mutate {
+    fun saveAssetSnapshots(updates: List<DashboardAssetSnapshotUpdate>, date: String, onSaved: () -> Unit = {}) = save(onSaved) {
         engine.addDashboardAssetSnapshots(
             updates
                 .map { it.copy(value = MoneyValidation.normalizeDecimalText(it.value)) }
@@ -140,13 +149,13 @@ class DashboardViewModel(
         )
     }
     fun activateAsset(assetId: Long) = mutate { engine.activateDashboardAsset(assetId) }
-    fun deactivateAsset(assetId: Long, day: String) = mutate { engine.deactivateDashboardAsset(assetId, day) }
-    fun deleteAsset(assetId: Long, day: String) = mutate { engine.deleteDashboardAsset(assetId, day) }
-    fun eraseAsset(assetId: Long) = mutate { engine.eraseDashboardAsset(assetId) }
-    fun createGoal(request: GoalRequest) = mutate {
+    fun deactivateAsset(assetId: Long, day: String, onSaved: () -> Unit = {}) = save(onSaved) { engine.deactivateDashboardAsset(assetId, day) }
+    fun deleteAsset(assetId: Long, day: String, onSaved: () -> Unit = {}) = save(onSaved) { engine.deleteDashboardAsset(assetId, day) }
+    fun eraseAsset(assetId: Long, onSaved: () -> Unit = {}) = save(onSaved) { engine.eraseDashboardAsset(assetId) }
+    fun createGoal(request: GoalRequest, onSaved: () -> Unit = {}) = save(onSaved) {
         engine.createDashboardGoal(request.normalized()).also { createdRow.remember(DashboardRow.Goal(it.id)) }
     }
-    fun updateGoal(goalId: Long, request: GoalRequest) = mutate { engine.updateDashboardGoal(goalId, request.normalized()) }
+    fun updateGoal(goalId: Long, request: GoalRequest, onSaved: () -> Unit = {}) = save(onSaved) { engine.updateDashboardGoal(goalId, request.normalized()) }
 
     /** What the goal in the open form would count now; null when it cannot be told. */
     suspend fun goalAmount(currency: String, money: GoalMoney?): GoalAmount? =
@@ -161,18 +170,38 @@ class DashboardViewModel(
     private fun GoalRequest.normalized() = copy(targetAmount = MoneyValidation.normalizeDecimalText(targetAmount))
 
     fun setGoalCompleted(goalId: Long, completed: Boolean) = mutate { engine.setDashboardGoalCompleted(goalId, completed) }
-    fun deleteGoal(goalId: Long) = mutate { engine.deleteDashboardGoal(goalId) }
+    fun deleteGoal(goalId: Long, onSaved: () -> Unit = {}) = save(onSaved) { engine.deleteDashboardGoal(goalId) }
 
-    private fun mutate(action: suspend () -> Any) {
+    /** What an open form asks for; a second press while it is being saved does nothing. */
+    private fun save(onSaved: () -> Unit, action: suspend () -> Any) {
+        if (mutableState.value.saving) return
+        mutableState.update { it.copy(saving = true, formError = null) }
+        mutate(
+            onDone = {
+                mutableState.update { it.copy(saving = false) }
+                onSaved()
+            },
+            onRefused = { reason -> mutableState.update { it.copy(saving = false, formError = reason) } },
+            action = action,
+        )
+    }
+
+    private fun mutate(
+        onDone: () -> Unit = {},
+        onRefused: (String) -> Unit = { reason -> mutableState.update { it.copy(error = reason) } },
+        action: suspend () -> Any,
+    ) {
         scope.launch {
             try {
                 action()
-                refresh(notice = "Dashboard updated")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                mutableState.update { it.copy(error = error.message ?: "Dashboard update failed") }
+                onRefused(error.message ?: "Dashboard update failed")
+                return@launch
             }
+            onDone()
+            refresh(notice = "Dashboard updated")
         }
     }
 }

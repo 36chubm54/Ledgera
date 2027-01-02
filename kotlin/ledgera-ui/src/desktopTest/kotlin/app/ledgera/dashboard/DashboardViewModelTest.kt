@@ -113,6 +113,11 @@ internal class FakeDashboardEngine(
     /** As a sync brings it. */
     fun replaceAsset(asset: DashboardAsset) = assets.replaceAll { if (it.id == asset.id) asset else it }
 
+    /** The ledger refuses every change with this. */
+    var refusal: String? = null
+
+    private fun refuse() = refusal?.let { throw IllegalStateException(it) }
+
     private val goals = mutableListOf<DashboardGoal>()
     var createdAssetValue: String? = null
     var updatedAssetValue: String? = null
@@ -150,6 +155,7 @@ internal class FakeDashboardEngine(
         snapshotDate: String,
         note: String,
     ): DashboardAsset {
+        refuse()
         createdAssetValue = value
         return asset(assets.size + 1L, name, category).also { assets += it }
     }
@@ -163,6 +169,7 @@ internal class FakeDashboardEngine(
         snapshotDate: String,
         note: String,
     ): DashboardAsset {
+        refuse()
         updatedAssetValue = value
         updatedAsset = listOf(name, category, currency, value, snapshotDate, note)
         return asset()
@@ -182,6 +189,7 @@ internal class FakeDashboardEngine(
         updates: List<DashboardAssetSnapshotUpdate>,
         snapshotDate: String,
     ): List<DashboardAsset> {
+        refuse()
         bulkSnapshotValues = updates.map { it.value }
         bulkSnapshotAssets = updates.map { it.assetId }
         return emptyList()
@@ -191,6 +199,7 @@ internal class FakeDashboardEngine(
         goal(goals.size + 1L, request).also { goals += it }
 
     override suspend fun updateDashboardGoal(goalId: Long, request: GoalRequest): DashboardGoal {
+        refuse()
         updatedGoal = request
         return goal(goalId, request).also { updated -> goals.replaceAll { if (it.id == goalId) updated else it } }
     }

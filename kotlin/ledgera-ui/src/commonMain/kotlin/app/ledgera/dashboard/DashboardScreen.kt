@@ -1,5 +1,8 @@
 package app.ledgera.dashboard
 
+import app.ledgera.ui.FormErrors
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import app.ledgera.ui.Expanding
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
@@ -95,6 +98,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -665,6 +669,8 @@ private fun DashboardDialogHost(
     viewModel: DashboardViewModel,
     close: () -> Unit,
 ) {
+    val state by viewModel.state.collectAsState()
+    DisposableEffect(dialog) { onDispose(viewModel::clearFormError) }
     when (dialog) {
         DashboardDialog.CreateAsset -> AssetDialog(null, viewModel, close)
         DashboardDialog.RefreshAssets -> AssetRefreshDialog(viewModel, close)
@@ -672,38 +678,54 @@ private fun DashboardDialogHost(
         is DashboardDialog.DeactivateAsset -> DeactivateAssetDialog(
             dialog.asset,
             goalsLosingProgress(dialog.asset, goals),
-            onConfirm = { day ->
-                viewModel.deactivateAsset(dialog.asset.id, day)
-                close()
-            },
+            onConfirm = { day -> viewModel.deactivateAsset(dialog.asset.id, day, close) },
             onCancel = close,
+            saving = state.saving,
+            error = state.formError,
         )
         is DashboardDialog.DeleteAsset -> DeleteAssetDialog(
             dialog.asset,
             goalsLosingProgress(dialog.asset, goals),
-            onDelete = { day ->
-                viewModel.deleteAsset(dialog.asset.id, day)
-                close()
-            },
-            onErase = {
-                viewModel.eraseAsset(dialog.asset.id)
-                close()
-            },
+            onDelete = { day -> viewModel.deleteAsset(dialog.asset.id, day, close) },
+            onErase = { viewModel.eraseAsset(dialog.asset.id, close) },
             onCancel = close,
+            saving = state.saving,
+            error = state.formError,
         )
         is DashboardDialog.DeleteGoal -> ConfirmDeleteDialog(
             title = "Delete goal?",
             message = "The goal \"${dialog.goal.title}\" will be deleted, on synced devices too. This cannot be undone.",
-            onConfirm = {
-                viewModel.deleteGoal(dialog.goal.id)
-                close()
-            },
+            onConfirm = { viewModel.deleteGoal(dialog.goal.id, close) },
             onDismiss = close,
+            submitting = state.saving,
+            error = state.formError,
         )
         DashboardDialog.CreateGoal -> GoalDialog(null, viewModel, close)
         is DashboardDialog.EditGoal -> GoalDialog(dialog.goal, viewModel, close)
         is DashboardDialog.ReopenAsset, is DashboardDialog.ReopenGoal -> Unit
     }
+}
+
+/**
+ * Why the ledger refused to save the open form, until its [input] changes. A long form scrolls to it: the
+ * form is still open after Save, and the reason must not wait under the edge of the screen.
+ */
+@Composable
+internal fun SaveRefusal(viewModel: DashboardViewModel, input: Any?) {
+    val state by viewModel.state.collectAsState()
+    var refused by remember { mutableStateOf(input) }
+    LaunchedEffect(input) {
+        if (input != refused) viewModel.clearFormError()
+        refused = input
+    }
+    val error = state.formError ?: return
+    val place = remember { BringIntoViewRequester() }
+    LaunchedEffect(error) {
+        // It has no place before the first frame.
+        withFrameNanos { }
+        place.bringIntoView()
+    }
+    Box(Modifier.bringIntoViewRequester(place)) { FormErrors(error) }
 }
 
 private data class AssetDraft(
@@ -742,6 +764,9 @@ private fun DashboardAsset.toDraft() =
 @Composable
 internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, close: () -> Unit) {
     val state by viewModel.state.collectAsState()
+    fun cancel() {
+        if (!state.saving) close()
+    }
     val now = asset?.let { opened -> state.snapshot?.assets?.firstOrNull { it.id == opened.id } ?: opened }
     val baseCurrency = state.snapshot?.baseCurrency.orEmpty()
     val form = rememberOpenForm(asset?.id, now?.toDraft() ?: AssetDraft("", "bank", baseCurrency, "0", "", ""), AssetDraftSaver, *assetFields)
@@ -761,21 +786,20 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
     fun submitAsset() {
         DateValidation.formatGuiDateToYmd(date)?.let { snapshotDate ->
             if (asset == null) {
-                viewModel.createAsset(name, category, currency, value, snapshotDate, note)
+                viewModel.createAsset(name, category, currency, value, snapshotDate, note, close)
             } else {
-                viewModel.updateAsset(asset.id, name, category, currency, value, snapshotDate, note)
+                viewModel.updateAsset(asset.id, name, category, currency, value, snapshotDate, note, close)
             }
-            close()
         }
     }
     FormDialog(
-        onDismissRequest = close,
+        onDismissRequest = ::cancel,
         properties = openFormProperties(form.touched),
         title = { LText(if (asset == null) "Create asset" else "Edit asset") },
         text = {
             Column(
                 modifier = Modifier.dialogWidth().verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(close, { if (!invalid) submitAsset() }),
+                    .formKeyboardNavigation(::cancel, { if (!invalid) submitAsset() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
                 if (form.changedElsewhere) ChangedElsewhereNotice(form::takeChangedVersion)
@@ -803,21 +827,25 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
                 )
                 LedgerTextField(note, { form.draft = form.draft.copy(note = it) }, label = { LText("Note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 validationMessages.forEach { FormProblem(it) }
+                SaveRefusal(viewModel, form.draft)
             }
         },
         confirmButton = {
             Button(
                 onClick = ::submitAsset,
-                enabled = !invalid,
+                enabled = !invalid && !state.saving,
             ) { LText("Save") }
         },
-        dismissButton = { TextButton(onClick = close) { LText("Cancel") } },
+        dismissButton = { TextButton(onClick = ::cancel, enabled = !state.saving) { LText("Cancel") } },
     )
 }
 
 @Composable
 internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit) {
     val state by viewModel.state.collectAsState()
+    fun cancel() {
+        if (!state.saving) close()
+    }
     val assets = state.snapshot?.assets.orEmpty().filter { it.isActive }
     var date by rememberSaveable { mutableStateOf(DateValidation.formatYmd(currentLedgerDate())) }
     // By asset, apart from the list: it is read again when a sync brings something, and what was
@@ -840,12 +868,12 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
             viewModel.saveAssetSnapshots(
                 typed.map { (id, row) -> DashboardAssetSnapshotUpdate(id, row.value, row.note) },
                 snapshotDate,
+                close,
             )
-            close()
         }
     }
     FormDialog(
-        onDismissRequest = close,
+        onDismissRequest = ::cancel,
         properties = formProperties(date, typed),
         title = { LText("Refresh assets") },
         text = {
@@ -854,7 +882,7 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
                     .wideDialogWidth()
                     .formMaxHeight(480.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(close, { if (canSave) saveSnapshots() }),
+                    .formKeyboardNavigation(::cancel, { if (canSave) saveSnapshots() }),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 LText("Fill only assets that need updating. Empty rows will be skipped.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -902,15 +930,16 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
                     LText("Every new value must be zero or greater", color = MaterialTheme.colorScheme.error)
                 }
                 LText("Invalid values block saving. Empty values are ignored.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SaveRefusal(viewModel, date to typed)
             }
         },
         confirmButton = {
             Button(
                 onClick = ::saveSnapshots,
-                enabled = canSave,
+                enabled = canSave && !state.saving,
             ) { LText("Save snapshots") }
         },
-        dismissButton = { TextButton(onClick = close) { LText("Cancel") } },
+        dismissButton = { TextButton(onClick = ::cancel, enabled = !state.saving) { LText("Cancel") } },
     )
 }
 

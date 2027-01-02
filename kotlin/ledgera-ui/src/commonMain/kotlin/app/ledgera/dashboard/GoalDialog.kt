@@ -121,6 +121,9 @@ private fun DashboardGoal.toDraft(wallets: List<WalletOption>, assets: List<Dash
 @Composable
 internal fun GoalDialog(goal: DashboardGoal?, viewModel: DashboardViewModel, close: () -> Unit) {
     val state by viewModel.state.collectAsState()
+    fun cancel() {
+        if (!state.saving) close()
+    }
     val snapshot = state.snapshot
     val now = goal?.let { opened -> snapshot?.goals?.firstOrNull { it.id == opened.id } ?: opened }
     val wallets = snapshot?.wallets.orEmpty()
@@ -152,17 +155,16 @@ internal fun GoalDialog(goal: DashboardGoal?, viewModel: DashboardViewModel, clo
             note = now?.note.orEmpty(),
             money = money,
         )
-        if (goal == null) viewModel.createGoal(request) else viewModel.updateGoal(goal.id, request)
-        close()
+        if (goal == null) viewModel.createGoal(request, close) else viewModel.updateGoal(goal.id, request, close)
     }
     FormDialog(
-        onDismissRequest = close,
+        onDismissRequest = ::cancel,
         properties = openFormProperties(form.touched),
         title = { LText(if (goal == null) "Create goal" else "Edit goal") },
         text = {
             Column(
                 Modifier.dialogWidth().verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(close, { if (!invalid) submitGoal() }),
+                    .formKeyboardNavigation(::cancel, { if (!invalid) submitGoal() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
                 if (form.changedElsewhere) ChangedElsewhereNotice(form::takeChangedVersion)
@@ -210,10 +212,11 @@ internal fun GoalDialog(goal: DashboardGoal?, viewModel: DashboardViewModel, clo
                         )
                     }
                 }
+                SaveRefusal(viewModel, draft)
             }
         },
-        confirmButton = { Button(onClick = ::submitGoal, enabled = !invalid) { LText("Save") } },
-        dismissButton = { TextButton(onClick = close) { LText("Cancel") } },
+        confirmButton = { Button(onClick = ::submitGoal, enabled = !invalid && !state.saving) { LText("Save") } },
+        dismissButton = { TextButton(onClick = ::cancel, enabled = !state.saving) { LText("Cancel") } },
     )
 }
 
