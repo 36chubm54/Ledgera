@@ -38,6 +38,10 @@ data class DistributionUiState(
     val loading: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    /** The open form is being saved. */
+    val saving: Boolean = false,
+    /** Why the ledger refused what the open form holds; the form stays open and shows it. */
+    val formError: String? = null,
 )
 
 /**
@@ -292,16 +296,21 @@ class DistributionViewModel(
     /** The entry of an open window is no longer in the ledger: the window has closed. */
     fun reportEntryGone() = mutableState.update { it.copy(error = null, notice = ENTRY_GONE_NOTICE) }
 
-    fun addItem(name: String, group: String, pct: Double) = mutate {
+    /** The form was changed or has gone: what was refused is no longer in it. */
+    fun clearFormError() = mutableState.update { it.copy(formError = null) }
+
+    // What a form sends: onSaved closes it, and after a refusal it stays open with what was typed.
+
+    fun addItem(name: String, group: String, pct: Double, onSaved: () -> Unit = {}) = save(onSaved) {
         engine.createDistributionItem(CreateDistributionItemRequest(name.trim(), group.trim(), pct = pct))
     }
-    fun addSubitem(itemId: Long, name: String, pct: Double) = mutate {
+    fun addSubitem(itemId: Long, name: String, pct: Double, onSaved: () -> Unit = {}) = save(onSaved) {
         engine.createDistributionSubitem(CreateDistributionSubitemRequest(itemId, name.trim(), pct = pct))
     }
     fun updateItemPct(id: Long, pct: Double) = mutate { engine.updateDistributionItemPct(id, pct) }
     fun updateSubitemPct(id: Long, pct: Double) = mutate { engine.updateDistributionSubitemPct(id, pct) }
-    fun updateItem(id: Long, name: String, pct: Double) = mutate { engine.updateDistributionItem(id, name.trim(), pct) }
-    fun updateSubitem(id: Long, name: String, pct: Double) = mutate { engine.updateDistributionSubitem(id, name.trim(), pct) }
+    fun updateItem(id: Long, name: String, pct: Double, onSaved: () -> Unit = {}) = save(onSaved) { engine.updateDistributionItem(id, name.trim(), pct) }
+    fun updateSubitem(id: Long, name: String, pct: Double, onSaved: () -> Unit = {}) = save(onSaved) { engine.updateDistributionSubitem(id, name.trim(), pct) }
     fun renameItem(id: Long, name: String) = mutate { engine.renameDistributionItem(id, name.trim()) }
     fun renameSubitem(id: Long, name: String) = mutate { engine.renameDistributionSubitem(id, name.trim()) }
     fun deleteItem(id: Long) = mutate {
@@ -323,11 +332,32 @@ class DistributionViewModel(
         }
     }
 
-    private fun mutate(action: suspend () -> Any) {
+    /** What an open form asks for; a second press while it is being saved does nothing. */
+    private fun save(onSaved: () -> Unit, action: suspend () -> Any) {
+        if (mutableState.value.saving) return
+        mutableState.update { it.copy(saving = true, formError = null) }
+        mutate(
+            onDone = {
+                mutableState.update { it.copy(saving = false) }
+                onSaved()
+            },
+            onRefused = { reason -> mutableState.update { it.copy(saving = false, formError = reason) } },
+            action = action,
+        )
+    }
+
+    private fun mutate(
+        onDone: () -> Unit = {},
+        onRefused: (String) -> Unit = { reason -> mutableState.update { it.copy(error = reason) } },
+        action: suspend () -> Any,
+    ) {
         scope.launch {
             runCatching { action() }
-                .onSuccess { refresh(notice = "Distribution updated") }
-                .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "Distribution update failed") } }
+                .onSuccess {
+                    onDone()
+                    refresh(notice = "Distribution updated")
+                }
+                .onFailure { error -> onRefused(error.message ?: "Distribution update failed") }
         }
     }
 

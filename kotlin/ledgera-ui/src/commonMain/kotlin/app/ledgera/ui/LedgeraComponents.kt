@@ -1,5 +1,8 @@
 package app.ledgera.ui
 
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clip
@@ -586,6 +589,27 @@ fun FormErrors(vararg errors: String?) {
     errors.firstOrNull { !it.isNullOrBlank() }?.let {
         LErrorText(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+/**
+ * Why the ledger refused to save the open form ([error]), until its [input] changes and [clear] is called. A
+ * long form scrolls to it: the form is still open after Save, and the reason must not wait under the edge.
+ */
+@Composable
+internal fun FormRefusal(error: String?, input: Any?, clear: () -> Unit) {
+    var refused by remember { mutableStateOf(input) }
+    LaunchedEffect(input) {
+        if (input != refused) clear()
+        refused = input
+    }
+    if (error == null) return
+    val place = remember { BringIntoViewRequester() }
+    LaunchedEffect(error) {
+        // It has no place before the first frame.
+        withFrameNanos { }
+        place.bringIntoView()
+    }
+    Box(Modifier.bringIntoViewRequester(place)) { FormErrors(error) }
 }
 
 /** What keeps a form from being saved. A field that waits to be filled in is a hint, not a mistake. */

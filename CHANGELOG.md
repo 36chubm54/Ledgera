@@ -219,7 +219,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- Dashboard: when the ledger refuses to save an asset or a goal, the form stays open with what was typed and shows the reason. It closed, and the reason stood at the top of the page, out of sight on a phone. The same goes for refreshing, deactivating and deleting.
+- Dashboard and Distribution: when the ledger refuses to save an asset, a goal or an item, the form stays open with what was typed and shows the reason. It closed, and the reason stood at the top of the page, out of sight on a phone. The same goes for refreshing, deactivating and deleting.
 - Sync: giving a ledger to another device, and sending many changes to it, took about ten times the bytes of taking one: a minute and more over a slow line such as the access point of a phone. Pages are now sent compressed when both devices have this version.
 - Phone: the journal in Operations is seen down to the tab bar. It was cut a little above it, with an empty strip between.
 - Android: the keyboard no longer suggests what is typed in the fields of a password, a recovery key and the API key of exchange rates, and does not remember it.

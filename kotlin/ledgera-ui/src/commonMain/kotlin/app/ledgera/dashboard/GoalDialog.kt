@@ -46,6 +46,7 @@ import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.FormDialog
 import app.ledgera.ui.FormField
 import app.ledgera.ui.FormProblem
+import app.ledgera.ui.FormRefusal
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.LedgerTextField
 import app.ledgera.ui.WalletBadge
@@ -212,7 +213,7 @@ internal fun GoalDialog(goal: DashboardGoal?, viewModel: DashboardViewModel, clo
                         )
                     }
                 }
-                SaveRefusal(viewModel, draft)
+                FormRefusal(state.formError, draft, viewModel::clearFormError)
             }
         },
         confirmButton = { Button(onClick = ::submitGoal, enabled = !invalid && !state.saving) { LText("Save") } },

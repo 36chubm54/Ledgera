@@ -238,9 +238,12 @@ internal class FakeDistributionEngine(
 ) : DistributionEngine {
     var freezeCalls = 0
     val freezeCutoffs = mutableListOf<String>()
+    /** The ledger refuses to change an item with this. */
+    var refusal: String? = null
     val updatedItems = mutableListOf<Pair<String, Double>>()
 
     override suspend fun updateDistributionItem(itemId: Long, name: String, pct: Double): DistributionItem {
+        refusal?.let { throw IllegalStateException(it) }
         updatedItems += name to pct
         return item(itemId, "")
     }

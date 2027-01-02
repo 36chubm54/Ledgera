@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import app.ledgera.ui.LedgerTextField
 import app.ledgera.ui.FormProblem
+import app.ledgera.ui.FormRefusal
 import app.ledgera.ui.OutlinedButton
 import app.ledgera.ui.touchRowHeight
 import app.ledgera.ui.SplitRow
@@ -560,6 +561,10 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
     val initialFocus = remember(dialog) { FocusRequester() }
     val dialogFocus = remember(dialog) { FocusRequester() }
     val state by viewModel.state.collectAsState()
+    DisposableEffect(dialog) { onDispose(viewModel::clearFormError) }
+    fun cancel() {
+        if (!state.saving) close()
+    }
     val edited = dialog as? DistributionDialog.EditNode
     val now = edited?.now(state)
     val form = rememberOpenForm(
@@ -585,18 +590,17 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
         val safePct = parsedPct ?: return
         if (name.isBlank() || percentageInvalid || percentageOverLimit) return
         when (dialog) {
-            DistributionDialog.NewItem -> viewModel.addItem(name, group, safePct)
-            is DistributionDialog.NewSubitem -> viewModel.addSubitem(dialog.parentItemId, name, safePct)
+            DistributionDialog.NewItem -> viewModel.addItem(name, group, safePct, close)
+            is DistributionDialog.NewSubitem -> viewModel.addSubitem(dialog.parentItemId, name, safePct, close)
             is DistributionDialog.EditNode -> if (dialog.subitem) {
-                viewModel.updateSubitem(dialog.id, name, safePct)
+                viewModel.updateSubitem(dialog.id, name, safePct, close)
             } else {
-                viewModel.updateItem(dialog.id, name, safePct)
+                viewModel.updateItem(dialog.id, name, safePct, close)
             }
         }
-        close()
     }
 
-    FormDialog(onDismissRequest = close, properties = openFormProperties(form.touched), title = { LText(title) }, text = {
+    FormDialog(onDismissRequest = ::cancel, properties = openFormProperties(form.touched), title = { LText(title) }, text = {
         val focusTracker = LocalShortcutFocusTracker.current
         val phone = LocalPhoneLayout.current
         LaunchedEffect(dialog, initialFocus, dialogFocus, focusTracker) {
@@ -613,7 +617,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
                 .dialogWidth()
                 .focusRequester(dialogFocus)
                 .focusable()
-                .formKeyboardNavigation(onCancel = close, onConfirm = { submit() }),
+                .formKeyboardNavigation(onCancel = ::cancel, onConfirm = { submit() }),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (form.changedElsewhere) ChangedElsewhereNotice(form::takeChangedVersion)
@@ -651,13 +655,14 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
                 pct.isBlank() -> FormProblem("Percent is required")
                 percentageInvalid -> LText("Enter a number from 0 to 100", color = MaterialTheme.colorScheme.error)
             }
+            FormRefusal(state.formError, form.draft, viewModel::clearFormError)
         }
     }, confirmButton = {
         Button(
             onClick = { submit() },
-            enabled = !percentageInvalid && !percentageOverLimit && name.isNotBlank(),
+            enabled = !percentageInvalid && !percentageOverLimit && name.isNotBlank() && !state.saving,
         ) { LText("Save") }
-    }, dismissButton = { TextButton(onClick = close) { LText("Cancel") } })
+    }, dismissButton = { TextButton(onClick = ::cancel, enabled = !state.saving) { LText("Cancel") } })
 }
 
 /** A percent to edit in a field: every digit it has, without the ".0" of a whole one. */

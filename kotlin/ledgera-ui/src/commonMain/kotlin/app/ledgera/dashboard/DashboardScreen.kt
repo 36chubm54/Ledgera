@@ -1,8 +1,6 @@
 package app.ledgera.dashboard
 
-import app.ledgera.ui.FormErrors
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.relocation.BringIntoViewRequester
+import app.ledgera.ui.FormRefusal
 import app.ledgera.ui.Expanding
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
@@ -98,7 +96,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -706,28 +703,6 @@ private fun DashboardDialogHost(
     }
 }
 
-/**
- * Why the ledger refused to save the open form, until its [input] changes. A long form scrolls to it: the
- * form is still open after Save, and the reason must not wait under the edge of the screen.
- */
-@Composable
-internal fun SaveRefusal(viewModel: DashboardViewModel, input: Any?) {
-    val state by viewModel.state.collectAsState()
-    var refused by remember { mutableStateOf(input) }
-    LaunchedEffect(input) {
-        if (input != refused) viewModel.clearFormError()
-        refused = input
-    }
-    val error = state.formError ?: return
-    val place = remember { BringIntoViewRequester() }
-    LaunchedEffect(error) {
-        // It has no place before the first frame.
-        withFrameNanos { }
-        place.bringIntoView()
-    }
-    Box(Modifier.bringIntoViewRequester(place)) { FormErrors(error) }
-}
-
 private data class AssetDraft(
     val name: String,
     val category: String,
@@ -827,7 +802,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
                 )
                 LedgerTextField(note, { form.draft = form.draft.copy(note = it) }, label = { LText("Note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 validationMessages.forEach { FormProblem(it) }
-                SaveRefusal(viewModel, form.draft)
+                FormRefusal(state.formError, form.draft, viewModel::clearFormError)
             }
         },
         confirmButton = {
@@ -930,7 +905,7 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
                     LText("Every new value must be zero or greater", color = MaterialTheme.colorScheme.error)
                 }
                 LText("Invalid values block saving. Empty values are ignored.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SaveRefusal(viewModel, date to typed)
+                FormRefusal(state.formError, date to typed, viewModel::clearFormError)
             }
         },
         confirmButton = {

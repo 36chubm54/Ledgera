@@ -44,6 +44,33 @@ class DistributionDialogTest {
     }
 
     @Test
+    fun aRefusedItemStaysOpenWithWhatWasTypedAndTheReason() {
+        val reason = "Distribution percentage precision is invalid"
+        val engine = FakeDistributionEngine()
+        val viewModel = DistributionViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        val item = DistributionDialog.EditNode(id = 1, subitem = false, initialName = "Food", initialPct = "10")
+        val words = AppLocalization(AppLanguage.RUSSIAN, "KZ", LocalizationCatalogs(mapOf(AppLanguage.RUSSIAN to mapOf(reason to "Не больше двух знаков", "Save" to "Сохранить"))))
+        var closed = 0
+
+        inFormScene({ DistributionDialogHost(item, viewModel) { closed++ } }, localization = words) {
+            engine.refusal = reason
+            type("12,345", field = 1)
+            click("Сохранить")
+            assertEquals(0, closed)
+            assertEquals(listOf("Food", "12,345"), fields())
+            assertTrue(shows("Не больше двух знаков"))
+            assertEquals(null, viewModel.state.value.error)
+
+            type("12,34", field = 1)
+            assertTrue(!shows("Не больше двух знаков"))
+            engine.refusal = null
+            click("Сохранить")
+        }
+        assertEquals(1, closed)
+        assertEquals(listOf("Food" to 12.34), engine.updatedItems.toList())
+    }
+
+    @Test
     fun theFormFollowsAnotherDevice() {
         val engine = FakeDistributionEngine(listOf(item(1, "Food").copy(name = "Food", pct = 10.0), item(2, "")))
         val viewModel = DistributionViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
