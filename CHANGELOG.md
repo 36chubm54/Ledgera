@@ -220,6 +220,7 @@ This project adheres to Semantic Versioning.
 ### Fixed
 
 - Sync: giving a ledger to another device, and sending many changes to it, took about ten times the bytes of taking one: a minute and more over a slow line such as the access point of a phone. Pages are now sent compressed when both devices have this version.
+- Phone: the journal in Operations is seen down to the tab bar. It was cut a little above it, with an empty strip between.
 - Android: the keyboard no longer suggests what is typed in the fields of a password, a recovery key and the API key of exchange rates, and does not remember it.
 - Kotlin Desktop: a wallet in another currency shows its own balance on the operations page too, with the base currency under it, as in Settings and on a phone.
 - Reports: a PDF no longer shows the service mark "[transfer:2]" as the note of a transfer's commission.

@@ -101,13 +101,13 @@ internal val CreateButtonSize = 56.dp
 /** The height at the end of a list that keeps its last row clear of the "+" button; zero without one. */
 internal val LocalCreateButtonRoom = compositionLocalOf<Dp> { 0.dp }
 
-/** For the lists of a page that has the "+" button. */
+/** For the lists of a page that has the "+" button; [toEdge] for the one with `listToEdge` of [PageScaffold]. */
 @Composable
-fun createButtonPadding(): PaddingValues {
+fun createButtonPadding(toEdge: Boolean = false): PaddingValues {
     val button = LocalCreateButtonScroll.current
     // Without the list there is nothing left to scroll the button back with.
     DisposableEffect(button) { onDispose { button?.shown = true } }
-    return PaddingValues(bottom = LocalCreateButtonRoom.current)
+    return PaddingValues(bottom = LocalCreateButtonRoom.current + if (toEdge) LedgeraSpacing.page else 0.dp)
 }
 
 /**

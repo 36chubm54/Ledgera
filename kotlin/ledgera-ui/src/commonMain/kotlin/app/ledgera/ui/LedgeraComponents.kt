@@ -84,7 +84,8 @@ import app.ledgera.theme.LedgeraSpacing
  *
  * A phone has no toolbar: [create] is behind the "+" button there, [menu] in the bar over the
  * screen, and [phoneToolbar] is for what has to stay on the page itself. The lists of a page with
- * [create] end with [createButtonPadding].
+ * [create] end with [createButtonPadding]. A list that is the page itself, with no card around it, goes
+ * down to the edge of the screen with [listToEdge] and keeps the page padding after its last row.
  */
 @Composable
 fun PageScaffold(
@@ -93,6 +94,7 @@ fun PageScaffold(
     error: String? = null,
     notice: String? = null,
     scrollState: ScrollState? = null,
+    listToEdge: Boolean = false,
     create: List<PageAction> = emptyList(),
     menu: List<PageAction> = emptyList(),
     phoneToolbar: (@Composable RowScope.() -> Unit)? = null,
@@ -113,7 +115,11 @@ fun PageScaffold(
                     start = LedgeraSpacing.page,
                     top = if (phone) LedgeraSpacing.phoneBar else LedgeraSpacing.page,
                     end = LedgeraSpacing.page,
-                    bottom = LedgeraSpacing.page + if (scrollState != null) createRoom else 0.dp,
+                    bottom = when {
+                        listToEdge -> 0.dp
+                        scrollState != null -> LedgeraSpacing.page + createRoom
+                        else -> LedgeraSpacing.page
+                    },
                 ),
             verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
         ) {

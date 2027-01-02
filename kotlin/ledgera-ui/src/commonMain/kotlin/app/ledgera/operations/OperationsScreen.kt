@@ -290,6 +290,7 @@ fun OperationsScreen(
         PageScaffold(
             loading = state.loading,
             scrollState = if (narrow) pageScrollState else null,
+            listToEdge = phone,
             create = if (viewOnly || state.selectiveDeleteMode) emptyList() else listOf(
                 PageAction("Add operation", enabled = state.wallets.isNotEmpty(), onClick = openCreate),
                 PageAction("Add transfer", enabled = state.wallets.isNotEmpty(), onClick = openTransfer),
@@ -381,7 +382,7 @@ fun OperationsScreen(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     state = journalListState,
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                    contentPadding = createButtonPadding(),
+                    contentPadding = createButtonPadding(toEdge = true),
                 ) {
                     // The items before the journal: PHONE_ITEMS_BEFORE_JOURNAL.
                     item(key = "wallets") {
