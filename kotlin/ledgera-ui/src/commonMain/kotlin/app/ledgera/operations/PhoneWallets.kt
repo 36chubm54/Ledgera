@@ -156,16 +156,22 @@ private fun WalletRow(wallet: WalletOption, series: WalletBalanceSeries?) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val own = wallet.ownBalance
-            if (own != null) AmountText(own, MaterialTheme.typography.titleMedium)
-            if (wallet.missingRates.isEmpty()) {
-                if (own == null) AmountText(wallet.balance, MaterialTheme.typography.titleMedium)
-                else AmountText(wallet.balance, MaterialTheme.typography.bodySmall, Ledgera.colors.muted)
-            }
-            NoRate(wallet.missingRates)
+            WalletAmounts(wallet, MaterialTheme.typography.titleMedium)
         }
         WalletSparkline(series = series)
     }
+}
+
+/** The balance; a wallet in another currency shows its own money first and the base currency under it. */
+@Composable
+internal fun WalletAmounts(wallet: WalletOption, style: TextStyle) {
+    val own = wallet.ownBalance
+    if (own != null) AmountText(own, style)
+    if (wallet.missingRates.isEmpty()) {
+        if (own == null) AmountText(wallet.balance, style)
+        else AmountText(wallet.balance, MaterialTheme.typography.bodySmall, Ledgera.colors.muted)
+    }
+    NoRate(wallet.missingRates)
 }
 
 @Composable

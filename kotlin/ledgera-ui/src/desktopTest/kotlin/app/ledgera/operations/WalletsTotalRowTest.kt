@@ -29,4 +29,16 @@ class WalletsTotalRowTest {
         assertTrue(shows("Total balance"))
         assertTrue(boundsOf("No rate: USD").top < boundsOf("Wallet 1").top)
     }
+
+    @Test
+    fun aWalletInAnotherCurrencyShowsItsOwnMoneyToo() {
+        val dollars = wallet(2, 500_000).copy(currency = "USD", ownBalance = Money(1_000, "USD"))
+        card(wallet(1, 100_000), dollars) {
+            assertTrue(boundsOf("${Money(1_000, "USD").regionAmount()} USD").top < boundsOf("${Money(500_000, "KZT").regionAmount()} KZT").top)
+        }
+        card(dollars.copy(missingRates = listOf("USD"))) {
+            assertTrue(shows("${Money(1_000, "USD").regionAmount()} USD"))
+            assertTrue(shows("No rate: USD"))
+        }
+    }
 }

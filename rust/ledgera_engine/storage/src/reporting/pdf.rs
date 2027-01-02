@@ -117,6 +117,19 @@ fn pdf_amount(value: f64, currency: &str) -> String {
     pdf_money(value, currency, true)
 }
 
+/// The note of a transfer's commission only names its transfer, for the program to find it by.
+/// A page for people goes without it; the XLSX and CSV files keep it.
+pub(super) fn pdf_note(note: &str) -> &str {
+    let number = note
+        .trim()
+        .strip_prefix("[transfer:")
+        .and_then(|rest| rest.strip_suffix(']'));
+    match number {
+        Some(number) if number.parse::<i64>().is_ok() => "",
+        _ => note,
+    }
+}
+
 fn pdf_rate(value: &str) -> String {
     let Ok(parsed) = value.parse::<f64>() else {
         return value.to_owned();
@@ -434,7 +447,7 @@ pub(super) fn build_pdf_presentation_data(
                         PdfPresentationTagChip { label, color }
                     })
                     .collect(),
-                note: operation.note.clone(),
+                note: pdf_note(&operation.note).to_owned(),
                 amount: pdf_layout_row_value(operation, use_current, &report.base_currency),
                 amount_current: pdf_amount(
                     money_value(operation.amount_current),

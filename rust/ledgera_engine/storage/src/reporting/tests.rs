@@ -493,6 +493,14 @@ fn pdf_presentation_shows_the_period_once_and_names_the_rate_mode() {
 }
 
 #[test]
+fn pdf_leaves_out_the_mark_of_a_commission_and_keeps_notes() {
+    assert_eq!(super::pdf::pdf_note(" [transfer:12] "), "");
+    for note in ["", "Lunch", "fee for [transfer:1]", "[transfer:x]"] {
+        assert_eq!(super::pdf::pdf_note(note), note);
+    }
+}
+
+#[test]
 fn pdf_money_uses_grouping_and_explicit_signs() {
     assert_eq!(
         pdf_money(1234567.8, "KZT", true),
