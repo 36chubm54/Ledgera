@@ -7,6 +7,7 @@ import app.ledgera.model.AnalyticsSnapshot
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.DateValidation
+import app.ledgera.validation.LedgerDate
 import app.ledgera.validation.currentLedgerDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +50,11 @@ class AnalyticsViewModel(
     private val engine: AnalyticsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     loadOnStart: Boolean = true,
+    private val today: () -> LedgerDate = ::currentLedgerDate,
 ) : LedgerScreen {
+    /** The day the periods on screen were last compared with. */
+    private var day = today()
+
     // A deferred first load shows the loading state, not an empty report, until it starts.
     private val mutableState = MutableStateFlow(AnalyticsUiState(loading = !loadOnStart))
     private val loads = LatestLoad(scope, engine::currentVersion)
@@ -91,11 +96,29 @@ class AnalyticsViewModel(
         return load(quiet = true, reportFailure = reportFailure)
     }
 
+    /** The program stays open for days: a period that ended today goes on to the new day. */
+    private fun followToday() {
+        val before = day
+        day = today()
+        if (day == before) return
+        fun String.followed(text: (LedgerDate) -> String): String = if (this == text(before)) text(day) else this
+        mutableState.update {
+            val toToday = it.periodEnd == DateValidation.formatDmy(before)
+            it.copy(
+                periodStart = if (toToday) it.periodStart.followed { date -> DateValidation.formatDmy(date.copy(month = 1, day = 1)) } else it.periodStart,
+                periodEnd = it.periodEnd.followed(DateValidation::formatDmy),
+                dailyMonth = it.dailyMonth.followed { date -> DateValidation.formatYmd(date).take(7) },
+                monthlyYear = it.monthlyYear.followed { date -> DateValidation.formatYmd(date).take(4) },
+            )
+        }
+    }
+
     /** False when the period on screen cannot be loaded. */
     private fun load(quiet: Boolean = false, reportFailure: Boolean = true): Boolean {
         // Cancelling the previous load means it will not clear `loading`; every early
         // return below must do that itself.
         if (!quiet) loads.cancel()
+        followToday()
         val current = mutableState.value
         val startError = DateValidation.validateGuiNotFuture(current.periodStart)
         val endError = DateValidation.validateGuiNotFuture(current.periodEnd)

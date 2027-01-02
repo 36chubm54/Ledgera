@@ -220,6 +220,8 @@ This project adheres to Semantic Versioning.
 
 - Wallets: an operation in another currency counts in the balance at the rate of its operation, as in the Tkinter build, and not at the current one. A balance in the base currency no longer changes by itself when the rate does, is the same on every device, and needs no rate. The sparkline, net worth, goals, the funds check and the balances offered to a new profile go by it too, so the sums shown may shift once after the update. Money in the own currency of a wallet still follows the rate when it is shown in the base currency.
 - Operations: "Delete all" saves a copy of the ledger first, and deletes nothing when it cannot. The copy is under Settings, Data. Only the other devices made one before.
+- Changing the currency of an asset on a day before its newest value is refused with a hint. The newest value used to be read in the new currency, so 100 000 KZT became 100 000 USD in the capital. "Refresh assets" also writes the currency of a value it replaces.
+- Analytics and Distribution follow the day while the program stays open: a period that ended today, or with this month, goes on to the new one instead of leaving out new operations.
 - Sync: an entry saved at the very moment "Cancel" stopped the first load of a ledger is no longer lost: it waits and goes into the ledger that is put back. The same while a group is being entered.
 - Transfers are shown without their internal number, in the journal and in the title of the edit form.
 - Kotlin UI: at start the operations page no longer says for a moment that there are no wallets while they are still being read. The name you gave a distribution group is shown as it is, not translated when it looks like a word of the program.

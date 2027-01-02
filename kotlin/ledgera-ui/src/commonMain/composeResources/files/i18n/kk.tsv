@@ -1434,6 +1434,7 @@ Debt not found: {hidden}	Берешек табылмады
 Debt payment not found: {hidden}	Берешек төлемі табылмады
 Budget not found: {hidden}	Бюджет табылмады
 Goal not found: {hidden}	Мақсат табылмады
+Asset has a newer value: change its currency on that date or later	Активтің жаңарақ құны бар: валютаны сол күнге немесе одан кейінгі күнге өзгертіңіз
 Asset not found: {hidden}	Актив табылмады
 Active asset not found: {hidden}	Актив табылмады немесе жойылған
 Distribution item not found: {hidden}	Үлестіру элементі табылмады

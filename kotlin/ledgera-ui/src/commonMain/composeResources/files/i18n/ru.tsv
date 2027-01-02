@@ -1434,6 +1434,7 @@ Debt not found: {hidden}	Долг не найден
 Debt payment not found: {hidden}	Платёж по долгу не найден
 Budget not found: {hidden}	Бюджет не найден
 Goal not found: {hidden}	Цель не найдена
+Asset has a newer value: change its currency on that date or later	У актива есть более новая стоимость: меняйте валюту на её дату или позже
 Asset not found: {hidden}	Актив не найден
 Active asset not found: {hidden}	Актив не найден или уже удалён
 Distribution item not found: {hidden}	Элемент распределения не найден

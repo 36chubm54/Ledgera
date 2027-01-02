@@ -272,6 +272,18 @@ pub fn asset_update(
         return Err("Asset value must be zero or positive".to_owned());
     }
     write_unit::write(db_path, |tx| {
+        // The asset is worth its newest value, which would be read in the new currency.
+        let newer_in_another: bool = tx
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM assets a JOIN asset_snapshots s ON s.asset_id = a.id
+                     WHERE a.id = ?1 AND UPPER(a.currency) <> ?2 AND s.snapshot_date > ?3)",
+                params![asset_id, currency.trim().to_uppercase(), snapshot_date],
+                |row| row.get(0),
+            )
+            .map_err(sqlite_err)?;
+        if newer_in_another {
+            return Err("Asset has a newer value: change its currency on that date or later".to_owned());
+        }
         let changed = tx
             .execute(
                 "UPDATE assets SET name = ?, category = ?, currency = ?, note = ? WHERE id = ? AND deleted_on IS NULL",
@@ -344,7 +356,7 @@ pub fn asset_add_snapshots_bulk(
             tx.execute(
                 "INSERT INTO asset_snapshots (asset_id, snapshot_date, value_minor, currency, note)
                  VALUES (?, ?, ?, ?, ?)
-                 ON CONFLICT(asset_id, snapshot_date) DO UPDATE SET value_minor = excluded.value_minor, note = excluded.note",
+                 ON CONFLICT(asset_id, snapshot_date) DO UPDATE SET value_minor = excluded.value_minor, currency = excluded.currency, note = excluded.note",
                 params![update.asset_id, snapshot_date, value_minor, currency, update.note.trim()],
             ).map_err(sqlite_err)?;
         }
@@ -963,6 +975,57 @@ mod tests {
         }
         goal_delete(&db_path, goal.id).expect("goal deletion");
         assert_eq!(dashboard_payload(&db_path).unwrap().total_goal_count, 0);
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn an_edit_on_an_earlier_day_does_not_turn_a_newer_value_into_another_currency() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+        let id = asset_create(&db_path, "Deposit", "bank", "KZT", "100000", "2026-03-10", "").unwrap().id;
+        let edit = |currency: &str, value: &str, day: &str| {
+            asset_update(&db_path, id, "Deposit", "bank", currency, value, day, "")
+        };
+        let worth = || dashboard_payload(&db_path).unwrap().net_worth_base;
+
+        // 200 dollars on the first of March, and 100 000 tenge on the tenth.
+        assert_eq!(
+            edit("USD", "200", "2026-03-01"),
+            Err("Asset has a newer value: change its currency on that date or later".to_owned()),
+            "net worth {}",
+            worth()
+        );
+        assert_eq!(worth(), 10_000_000);
+        // A value of the past needs no other currency.
+        edit("KZT", "90000", "2026-03-01").unwrap();
+        assert_eq!(worth(), 10_000_000);
+        edit("USD", "200", "2026-03-10").unwrap();
+        assert_eq!(worth(), 10_000_000);
+        // The day was in tenge; typed over in the table, it is in dollars.
+        asset_add_snapshot(&db_path, id, "180", "2026-03-01", "").unwrap();
+        edit("USD", "200", "2026-04-10").unwrap();
+        assert_eq!(balance_of(&dashboard_payload(&db_path).unwrap(), "2026-03"), 10_000_000);
+        let past: String = crate::open_ledger(&db_path)
+            .unwrap()
+            .query_row(
+                "SELECT currency FROM asset_snapshots WHERE snapshot_date = '2026-03-01'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(past, "USD");
 
         let _ = std::fs::remove_file(db_path);
     }
