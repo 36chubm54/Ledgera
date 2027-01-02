@@ -5,6 +5,7 @@ import app.ledgera.model.money
 import app.ledgera.model.DistributionItem
 import app.ledgera.model.DistributionSubitem
 import app.ledgera.validation.LedgerDate
+import app.ledgera.validation.currentLedgerDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -13,6 +14,21 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
 class DistributionViewModelTest {
+    @Test
+    fun theDefaultPeriodGoesOnToANewMonth() {
+        val start = currentLedgerDate()
+        var day = start
+        val viewModel = DistributionViewModel(FakeDistributionEngine(), CoroutineScope(Dispatchers.Unconfined), today = { day })
+        day = LedgerDate(start.year + 1, 2, 1)
+        viewModel.reloadQuietly(reportFailure = false)
+        assertEquals("${day.year}-01" to "${day.year}-02", viewModel.state.value.let { it.startMonth to it.endMonth })
+
+        viewModel.updateEndMonth("${day.year}-01")
+        day = LedgerDate(start.year + 1, 3, 1)
+        viewModel.reloadQuietly(reportFailure = false)
+        assertEquals("${day.year}-01", viewModel.state.value.endMonth)
+    }
+
     @Test
     fun closedMonthsAreAutoFrozenOnlyOncePerViewModelLifetime() {
         val engine = FakeDistributionEngine()

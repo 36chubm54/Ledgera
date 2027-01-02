@@ -87,6 +87,8 @@ class DistributionViewModel(
     private val loads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = loads
     private var automaticFreezeInitialized = false
+    /** The month the period on screen was last compared with. */
+    private var month = currentMonth()
     val state: StateFlow<DistributionUiState> = mutableState.asStateFlow()
 
     init { if (loadOnStart) refresh() }
@@ -195,6 +197,7 @@ class DistributionViewModel(
 
     private fun refresh(notice: String?) {
         loads.cancel()
+        followToday()
         val current = mutableState.value
         if (!current.periodComplete()) {
             mutableState.value = current.copy(error = "Period must use YYYY-MM and start must not be after end", loading = false)
@@ -209,9 +212,24 @@ class DistributionViewModel(
      * A period still being typed reloads once it is complete, not now with an error.
      */
     override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        followToday()
         if (!mutableState.value.periodComplete()) return false
         load(quiet = true, reportFailure = reportFailure)
         return true
+    }
+
+    private fun currentMonth(): String = DateValidation.formatYmd(today()).take(7)
+
+    /** The program stays open for days: a period that ended with this month goes on to the new one. */
+    private fun followToday() {
+        val before = month
+        month = currentMonth()
+        if (month == before) return
+        mutableState.update {
+            if (it.endMonth != before) return@update it
+            val start = if (it.startMonth == "${before.take(4)}-01") "${month.take(4)}-01" else it.startMonth
+            it.copy(startMonth = start, endMonth = month)
+        }
     }
 
     private fun DistributionUiState.periodComplete(): Boolean =

@@ -1434,6 +1434,7 @@ Debt not found: {hidden}	Debt not found
 Debt payment not found: {hidden}	Debt payment not found
 Budget not found: {hidden}	Budget not found
 Goal not found: {hidden}	Goal not found
+Asset has a newer value: change its currency on that date or later	Asset has a newer value: change its currency on that date or later
 Asset not found: {hidden}	Asset not found
 Active asset not found: {hidden}	The asset was not found or is already deleted
 Distribution item not found: {hidden}	Distribution item not found
